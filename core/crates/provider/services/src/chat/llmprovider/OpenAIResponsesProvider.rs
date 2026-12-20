@@ -257,9 +257,7 @@ impl OpenAIResponsesProvider {
         if self.responsesProviderType == "OPENAI_CODEX" {
             normalize_codex_responses_body(&mut requestObject);
         }
-        if self.should_attach_prompt_cache_key() {
-            attach_responses_session_header(&mut parent.custom_headers, &requestObject);
-        }
+        attach_responses_session_header(&mut parent.custom_headers, &requestObject);
         Ok((parent, requestObject))
     }
 
@@ -300,9 +298,7 @@ impl OpenAIResponsesProvider {
         messagesArray: &[Value],
         toolsJson: Option<&str>,
     ) {
-        if !self.should_attach_prompt_cache_key() {
-            return;
-        }
+        // Cache affinity belongs to the Responses protocol, including custom routes.
         let Some(object) = requestObject.as_object_mut() else {
             return;
         };
@@ -313,14 +309,6 @@ impl OpenAIResponsesProvider {
             return;
         };
         object.insert("prompt_cache_key".to_string(), json!(promptCacheKey));
-    }
-
-    /// Enables automatic cache routing for official and compatible Responses providers.
-    fn should_attach_prompt_cache_key(&self) -> bool {
-        matches!(
-            self.responsesProviderType.as_str(),
-            "OPENAI_RESPONSES" | "OPENAI_RESPONSES_GENERIC" | "OPENAI_CODEX"
-        )
     }
 
     fn build_prompt_cache_key(
