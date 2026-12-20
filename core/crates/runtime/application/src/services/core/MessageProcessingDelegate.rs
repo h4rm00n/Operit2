@@ -417,6 +417,8 @@ pub struct ChatRuntime {
     pub requestSentAt: i64,
     pub requestStartElapsed: i64,
     pub firstResponseElapsed: Option<i64>,
+    /// Prevents repeated provider-error compaction retries for one committed user turn.
+    contextLimitAutoRetryAttempted: Arc<AtomicBool>,
 }
 
 impl ChatRuntime {
@@ -442,6 +444,7 @@ impl ChatRuntime {
             requestSentAt: 0,
             requestStartElapsed: 0,
             firstResponseElapsed: None,
+            contextLimitAutoRetryAttempted: Arc::new(AtomicBool::new(false)),
         }
     }
 }
@@ -749,6 +752,7 @@ struct MessageProcessingCallbacks {
     environment: Option<Arc<ChatEnvironment::Submission>>,
     nonFatalErrorEventFlow: MutableStateFlow<Option<String>>,
     tokenLimitExceeded: Arc<AtomicBool>,
+    contextLimitRetryClaim: Option<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 impl SendMessageCallbacks for MessageProcessingCallbacks {
@@ -769,6 +773,13 @@ impl SendMessageCallbacks for MessageProcessingCallbacks {
     /// Defers compaction until the completed stream has persisted its final tool results.
     fn onTokenLimitExceeded(&self) {
         self.tokenLimitExceeded.store(true, Ordering::Release);
+    }
+
+    /// Uses the existing turn continuation only when this persisted turn may retry once.
+    fn onProviderContextLimitExceeded(&self) -> bool {
+        self.contextLimitRetryClaim
+            .as_ref()
+            .is_some_and(|claim| claim())
     }
 }
 impl MessageProcessingDelegate {
@@ -1042,6 +1053,11 @@ impl MessageProcessingDelegate {
             runtime.isCancelling = false;
             runtime.cancellationToken = MessageCancellationToken::default();
             runtime.executionLease = Some(executionLease);
+            if turnOptions.continuation.is_none() {
+                runtime
+                    .contextLimitAutoRetryAttempted
+                    .store(false, Ordering::Release);
+            }
             runtime.currentTurnOptions = turnOptions;
             runtime.requestSentAt = messageTimingNow().startedAtMs as i64;
             runtime.requestStartElapsed = messageTimingNow().startedAtMs as i64;
@@ -2206,6 +2222,29 @@ impl MessageProcessingDelegate {
         };
         AIMessageManager::applyConfigurationIdentity(&mut aiMessage, &configuration);
         let tokenLimitExceeded = Arc::new(AtomicBool::new(false));
+        let contextLimitRetryState = self
+            .withExistingRuntime(Some(chatId.clone()), |runtime| {
+                (runtime.activeTurnId == turnId && !runtime.isCancelling)
+                    .then(|| runtime.contextLimitAutoRetryAttempted.clone())
+            })
+            .flatten();
+        let contextLimitRetryClaim = if request.turnOptions.persistTurn {
+            let retryState = contextLimitRetryState;
+            let retryTokenLimitExceeded = tokenLimitExceeded.clone();
+            retryState.map(|retryState| {
+                Arc::new(move || {
+                    let claimed = retryState
+                        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok();
+                    if claimed {
+                        retryTokenLimitExceeded.store(true, Ordering::Release);
+                    }
+                    claimed
+                }) as Arc<dyn Fn() -> bool + Send + Sync>
+            })
+        } else {
+            None
+        };
         let tokenUsageThreshold = if request.turnOptions.persistTurn {
             request.tokenUsageThreshold
         } else {
@@ -2239,6 +2278,7 @@ impl MessageProcessingDelegate {
                 environment: environment.clone(),
                 nonFatalErrorEventFlow: self.nonFatalErrorEventFlow.clone(),
                 tokenLimitExceeded: tokenLimitExceeded.clone(),
+                contextLimitRetryClaim: contextLimitRetryClaim.clone(),
             })),
             onToolInvocation: None,
             resume: request.isResume,
@@ -3852,6 +3892,7 @@ mod tests {
             environment: None,
             nonFatalErrorEventFlow: mutableStateFlow(None),
             tokenLimitExceeded: tokenLimitExceeded.clone(),
+            contextLimitRetryClaim: None,
         };
         callbacks.onTokenLimitExceeded();
         assert!(tokenLimitExceeded.load(Ordering::Acquire));

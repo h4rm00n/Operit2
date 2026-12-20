@@ -204,6 +204,9 @@ pub trait SendMessageCallbacks: Send + Sync {
 
     /// Reports that the current request window requires compaction.
     fn onTokenLimitExceeded(&self);
+
+    /// Claims one automatic retry when a provider rejects the persisted chat context size.
+    fn onProviderContextLimitExceeded(&self) -> bool { false }
 }
 
 /// Bridges provider retry errors to both supported chat callback channels.
@@ -1866,6 +1869,7 @@ impl EnhancedAIService {
         // Cancellation can occur while waiting for the provider handle. Do not
         // register or launch a task from a generation that has already been cancelled.
         let executionGeneration = self.shared_state().execution_generation;
+        let providerContextLimitCallbacks = options.callbacks.clone();
         let providerModel = runtime.aiService.lock().await.provider_model();
         let execContext = {
             let mut shared = self.shared_state();
@@ -1922,14 +1926,23 @@ impl EnhancedAIService {
                                     .is_some_and(MessageCancellationToken::isCancelled)
                                 || service.shared_state().execution_generation
                                     != executionGeneration;
+                            let autoCompact = !cancelled
+                                && matches!(&error, AiServiceError::ContextLimit(_))
+                                && providerContextLimitCallbacks.as_ref()
+                                    .is_some_and(|callbacks| callbacks.onProviderContextLimitExceeded());
                             // A late cancellation error belongs to the old task, not
                             // the current chat state or a newly started response.
-                            if !cancelled {
+                            if !cancelled && !autoCompact {
                                 let message = error.to_string();
                                 producerStream.set_terminal_failure(message.clone());
                                 service.setInputProcessingState(InputProcessingState::Error {
                                     message,
                                 });
+                            } else if autoCompact {
+                                operit_util::AppLogger::AppLogger::i(
+                                    "CoreSend",
+                                    "provider context limit reached; scheduling conversation compaction",
+                                );
                             }
                         }
                         producerStream.close();
