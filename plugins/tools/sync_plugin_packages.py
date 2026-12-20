@@ -246,7 +246,12 @@ def _host_cargo_environment() -> dict[str, str]:
 
 # Fills rustup proxy variables when MSBuild or IDE builds omit the user env.
 def _apply_rustup_proxy_environment(environment: dict[str, str]) -> None:
-    if environment.get("RUSTUP_HOME") and environment.get("CARGO_HOME"):
+    current_rustup_home = Path(environment.get("RUSTUP_HOME", ""))
+    current_cargo_home = Path(environment.get("CARGO_HOME", ""))
+    if (
+        (current_rustup_home / "toolchains").is_dir()
+        and (current_cargo_home / "bin" / "cargo").exists()
+    ):
         return
     derived: dict[str, str] = {}
     cargo = shutil.which("cargo")
@@ -257,7 +262,15 @@ def _apply_rustup_proxy_environment(environment: dict[str, str]) -> None:
     if "RUSTUP_HOME" not in derived or "CARGO_HOME" not in derived:
         derived.update(_rustup_proxy_environment_from_path(environment.get("PATH", os.environ.get("PATH", ""))))
     for key, value in derived.items():
-        if not environment.get(key):
+        if key == "RUSTUP_HOME":
+            current_path = Path(environment.get(key, ""))
+            is_usable = (current_path / "toolchains").is_dir()
+        elif key == "CARGO_HOME":
+            current_path = Path(environment.get(key, ""))
+            is_usable = (current_path / "bin" / "cargo").exists()
+        else:
+            is_usable = bool(environment.get(key))
+        if not is_usable:
             environment[key] = value
 
 
@@ -319,7 +332,11 @@ def _rustup_proxy_environment_from_cargo(cargo: Path) -> dict[str, str]:
     # resolve to system directories; deriving CARGO_HOME from them poisons the
     # environment with paths like /usr. Only trust a full rustup-managed
     # layout where the sibling rustup home also exists.
-    for rustup_home in (root / "rustup", root / ".rustup"):
+    for rustup_home in (
+        root / "rustup",
+        root / ".rustup",
+        root / "operit-rustup",
+    ):
         if not rustup_home.is_dir():
             continue
         derived = {
