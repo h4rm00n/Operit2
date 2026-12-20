@@ -143,15 +143,41 @@ String _codexQuotaWindowLabel(core.QuotaWindow window) => switch (window.kind) {
   _ => window.spanLabel ?? window.name,
 };
 
-String _codexQuotaWindowValue(core.QuotaWindow window) {
-  if (window.display.isNotEmpty) {
-    return window.display;
+double? _codexQuotaRemainingPercent(core.QuotaWindow window) {
+  if (window.remaining != null) {
+    return window.remaining!.clamp(0.0, 100.0).toDouble();
   }
   final usedPercent = window.usedPercent;
-  if (usedPercent == null) {
-    return '';
+  if (usedPercent != null) {
+    return (100.0 - usedPercent).clamp(0.0, 100.0).toDouble();
   }
-  return '${(100 - usedPercent).clamp(0, 100).toStringAsFixed(0)}% left';
+  return null;
+}
+
+bool _providerQuotaIsAvailable(core.ProviderQuotaSnapshot? snapshot) {
+  if (snapshot == null) {
+    return true;
+  }
+  final codexWindows = _codexRateLimitWindows(snapshot);
+  if (codexWindows.isNotEmpty) {
+    final remainingPercents = codexWindows
+        .map(_codexQuotaRemainingPercent)
+        .whereType<double>();
+    if (remainingPercents.isNotEmpty) {
+      return remainingPercents.any((percent) => percent > 0);
+    }
+  }
+  return snapshot.balance?.isAvailable ?? true;
+}
+
+String _codexQuotaWindowValue(core.QuotaWindow window) {
+  final remainingPercent = _codexQuotaRemainingPercent(window);
+  if (remainingPercent != null) {
+    return '${remainingPercent.toStringAsFixed(0)}%';
+  }
+  return window.display
+      .replaceFirst(RegExp(r'\s*left\s*$', caseSensitive: false), '')
+      .trim();
 }
 
 /// Compact balance pill shown on provider cards & provider detail headers when queried.
@@ -183,7 +209,7 @@ class ProviderBalancePill extends StatelessWidget {
     final scheme = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     const emerald = Color(0xFF10B981);
-    final available = snapshot?.balance?.isAvailable ?? true;
+    final available = _providerQuotaIsAvailable(snapshot);
     final tint = probing
         ? scheme.primary
         : (available ? emerald : scheme.error);
@@ -408,7 +434,7 @@ class _ProviderBalanceCardState extends State<ProviderBalanceCard> {
 
     const emerald = Color(0xFF10B981);
     final accent = isOk
-        ? ((snap?.balance?.isAvailable ?? true) ? emerald : scheme.error)
+        ? (_providerQuotaIsAvailable(snap) ? emerald : scheme.error)
         : (isErr ? scheme.error : scheme.primary);
 
     final summaryText = (!isDisabled && snap != null)
