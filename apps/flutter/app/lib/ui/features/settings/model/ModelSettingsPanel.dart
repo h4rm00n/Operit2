@@ -5,7 +5,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
+import 'package:operit_ui/operit_ui.dart'
+    show OperitFontWeight, ThemeComposerPopupSurface;
 
 import '../../../../core/bridge/ProxyCoreRuntimeBridge.dart';
 import '../../../../core/link/CoreLinkProtocol.dart';
@@ -13,11 +14,15 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/components/CommonNetworkErrorView.dart';
+import '../../../common/components/OperitModalOverlay.dart';
 import '../../../common/ApiErrorText.dart';
 import '../../../common/ThinkingLevelText.dart';
 import '../../../common/ModelDisplayName.dart';
 import '../../../common/components/M3LoadingIndicator.dart';
+import '../../../common/layout/OverlayGeometry.dart';
 import '../../../main/components/SidebarMoreMenu.dart';
+import '../../chat/components/style/input/agent/AgentInputMenuPopup.dart'
+    show InputMenuPopupTransition, InputMenuPopupTransitionState;
 import '../components/ApiKeyTextField.dart';
 import '../components/SettingsControlStyles.dart';
 import '../components/SettingsSatinControls.dart';
@@ -4329,6 +4334,12 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
   core_proxy.ProviderQuotaSnapshot? _quotaSnapshot;
   bool _quotaProbing = false;
   final GlobalKey<_DialogToastState> _toastKey = GlobalKey<_DialogToastState>();
+  final GlobalKey<InputMenuPopupTransitionState> _modelAddMenuTransitionKey =
+      GlobalKey<InputMenuPopupTransitionState>();
+  OverlayEntry? _modelAddMenuEntry;
+  Completer<_ModelAddAction?>? _modelAddMenuCompleter;
+  int _modelAddMenuGeneration = 0;
+  bool _modelAddMenuClosing = false;
   late final Future<void> _testsLoaded;
 
   @override
@@ -4336,6 +4347,23 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     super.initState();
     _testsLoaded = _restoreTests();
     unawaited(_loadQuotaSnapshot());
+  }
+
+  @override
+  void dispose() {
+    _modelAddMenuGeneration++;
+    final entry = _modelAddMenuEntry;
+    _modelAddMenuEntry = null;
+    if (entry != null) {
+      entry.remove();
+      entry.dispose();
+    }
+    final completer = _modelAddMenuCompleter;
+    _modelAddMenuCompleter = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(null);
+    }
+    super.dispose();
   }
 
   Future<void> _loadQuotaSnapshot() async {
@@ -4963,21 +4991,206 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     }
   }
 
+  /// Opens the Add Model menu with the chat model selector's container morph.
+  Future<_ModelAddAction?> _showModelAddMenuPopup(
+    BuildContext buttonContext,
+    List<SidebarMenuAction<_ModelAddAction>> actions,
+  ) {
+    if (_modelAddMenuEntry != null) {
+      return _modelAddMenuCompleter?.future ?? Future.value(null);
+    }
+    final targetObject = buttonContext.findRenderObject();
+    if (targetObject is! RenderBox || !targetObject.hasSize) {
+      return Future.value(null);
+    }
+    final overlay = Overlay.of(buttonContext);
+    final overlaySize = overlaySizeOf(buttonContext);
+    final targetRect = overlayTargetRectOf(buttonContext, targetObject);
+    final mediaQuery = MediaQuery.of(buttonContext);
+    final direction = Directionality.of(buttonContext);
+    final desiredHeight =
+        8.0 + actions.length * 32.0 +
+        actions.where((action) => action.dividerBefore).length * 8.0;
+    final aboveSpace = targetRect.top - mediaQuery.padding.top - 8;
+    final belowSpace =
+        overlaySize.height - mediaQuery.padding.bottom - targetRect.bottom - 8;
+    final opensBelow = belowSpace >= desiredHeight || belowSpace >= aboveSpace;
+    final availableHeight = (opensBelow ? belowSpace : aboveSpace)
+        .clamp(80.0, double.infinity)
+        .toDouble();
+    final popupHeight =
+        desiredHeight < availableHeight ? desiredHeight : availableHeight;
+    final popupWidth = (overlaySize.width - mediaQuery.padding.left -
+            mediaQuery.padding.right -
+            24)
+        .clamp(138.0, 210.0)
+        .toDouble();
+    final horizontalStart = 12.0 + mediaQuery.padding.left;
+    final horizontalEnd = 12.0 + mediaQuery.padding.right;
+    final desiredLeft = direction == TextDirection.ltr
+        ? targetRect.left
+        : targetRect.right - popupWidth;
+    final maxLeft = overlaySize.width - horizontalEnd - popupWidth;
+    final left = maxLeft < horizontalStart
+        ? horizontalStart
+        : desiredLeft.clamp(horizontalStart, maxLeft).toDouble();
+    final top = opensBelow
+        ? targetRect.bottom + 4
+        : targetRect.top - popupHeight - 4;
+    final alignment = AlignmentDirectional(
+      direction == TextDirection.ltr ? -1 : 1,
+      opensBelow ? -1 : 1,
+    ).resolve(direction);
+    final generation = ++_modelAddMenuGeneration;
+    final completer = Completer<_ModelAddAction?>();
+    _modelAddMenuCompleter = completer;
+
+    Widget buildMenu(BuildContext context, Animation<double> animation) {
+      final colorScheme = Theme.of(context).colorScheme;
+      return ThemeComposerPopupSurface(
+        transitionAnimation: animation,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              for (final action in actions) ...<Widget>[
+                if (action.dividerBefore)
+                  Divider(
+                    height: 8,
+                    thickness: 0.8,
+                    color: colorScheme.outlineVariant.withValues(alpha: 0.55),
+                  ),
+                SizedBox(
+                  height: 32,
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(7),
+                      onTap: action.enabled
+                          ? () => unawaited(_closeModelAddMenu(action.value))
+                          : null,
+                      child: Tooltip(
+                        message: action.tooltip ?? '',
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          child: Row(
+                            children: <Widget>[
+                              Icon(
+                                action.icon,
+                                size: 14.5,
+                                color: !action.enabled
+                                    ? colorScheme.onSurface.withValues(
+                                        alpha: 0.38,
+                                      )
+                                    : action.danger
+                                    ? colorScheme.error.withValues(alpha: 0.90)
+                                    : colorScheme.onSurfaceVariant.withValues(
+                                        alpha: 0.85,
+                                      ),
+                              ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Text(
+                                  action.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.labelMedium
+                                      ?.copyWith(
+                                        color: !action.enabled
+                                            ? colorScheme.onSurface.withValues(
+                                                alpha: 0.38,
+                                              )
+                                            : action.danger
+                                            ? colorScheme.error.withValues(
+                                                alpha: 0.90,
+                                              )
+                                            : colorScheme.onSurface.withValues(
+                                                alpha: 0.92,
+                                              ),
+                                        fontWeight: OperitFontWeight.medium,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+
+    late final OverlayEntry entry;
+    entry = OverlayEntry(
+      builder: (context) => OperitModalOverlay(
+        onDismiss: () => unawaited(_closeModelAddMenu()),
+        children: <Widget>[
+          Positioned(
+            left: left,
+            top: top,
+            width: popupWidth,
+            child: IgnorePointer(
+              ignoring: _modelAddMenuClosing,
+              child: InputMenuPopupTransition(
+                key: _modelAddMenuTransitionKey,
+                alignment: alignment,
+                targetRect: targetRect,
+                popupLeft: left,
+                popupWidth: popupWidth,
+                opensBelowAnchor: opensBelow,
+                builder: (context, animation) => ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: popupHeight),
+                  child: buildMenu(context, animation),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    _modelAddMenuEntry = entry;
+    _modelAddMenuClosing = false;
+    overlay.insert(entry);
+    return completer.future;
+  }
+
+  /// Reverses the popup morph before returning the selected menu action.
+  Future<void> _closeModelAddMenu([_ModelAddAction? action]) async {
+    final entry = _modelAddMenuEntry;
+    final completer = _modelAddMenuCompleter;
+    if (entry == null || completer == null || _modelAddMenuClosing) return;
+    final generation = _modelAddMenuGeneration;
+    _modelAddMenuClosing = true;
+    entry.markNeedsBuild();
+    try {
+      await _modelAddMenuTransitionKey.currentState?.dismiss();
+    } finally {
+      if (generation == _modelAddMenuGeneration) {
+        _modelAddMenuEntry = null;
+        _modelAddMenuCompleter = null;
+        _modelAddMenuClosing = false;
+        entry.remove();
+        entry.dispose();
+        if (!completer.isCompleted) completer.complete(action);
+      }
+    }
+  }
+
   /// Opens the same compact popup used by the sidebar's new conversation action.
   Future<void> _showModelAddMenu(
     BuildContext buttonContext,
     core_proxy.ProviderProfile provider,
   ) async {
     final l10n = buttonContext.l10n;
-    final button = buttonContext.findRenderObject()! as RenderBox;
-    final startEdge = Directionality.of(buttonContext) == TextDirection.ltr
-        ? button.size.bottomLeft(Offset.zero)
-        : button.size.bottomRight(Offset.zero);
-    final action = await showSidebarContextMenu<_ModelAddAction>(
+    final action = await _showModelAddMenuPopup(
       buttonContext,
-      position: button.localToGlobal(startEdge + const Offset(0, 4)),
-      constraints: const BoxConstraints(minWidth: 138, maxWidth: 210),
-      actions: [
+      <SidebarMenuAction<_ModelAddAction>>[
         SidebarMenuAction(
           value: _ModelAddAction.fromList,
           icon: Icons.playlist_add_rounded,

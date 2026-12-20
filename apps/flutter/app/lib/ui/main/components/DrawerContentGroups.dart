@@ -462,8 +462,8 @@ class _GroupSectionHeaderState extends State<_GroupSectionHeader> {
                         const SizedBox(width: 2),
                         AnimatedRotation(
                           turns: widget.expanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeInOutCubic,
+                          duration: ChatActivityDisclosure.duration,
+                          curve: ChatActivityDisclosure.curve,
                           child: Icon(
                             Icons.expand_more,
                             size: 17,

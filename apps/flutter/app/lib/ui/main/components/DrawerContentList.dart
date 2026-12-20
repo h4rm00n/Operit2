@@ -292,7 +292,7 @@ class _AnimatedSidebarRows extends StatefulWidget {
 }
 
 class _AnimatedSidebarRowsState extends State<_AnimatedSidebarRows> {
-  static const Duration _rowTransitionDuration = Duration(milliseconds: 220);
+  static const Duration _rowTransitionDuration = ChatActivityDisclosure.duration;
 
   final GlobalKey<SliverAnimatedListState> _listKey =
       GlobalKey<SliverAnimatedListState>();
@@ -348,13 +348,12 @@ class _AnimatedSidebarRowsState extends State<_AnimatedSidebarRows> {
   }
 
   Widget _buildAnimatedRow(_SidebarRow row, Animation<double> animation) {
-    return SizeTransition(
-      sizeFactor: animation,
-      axisAlignment: -1,
-      child: FadeTransition(
-        opacity: animation,
-        child: KeyedSubtree(key: ValueKey<String>(row.id), child: row.build()),
-      ),
+    final curved = CurveTween(curve: ChatActivityDisclosure.curve).animate(
+      animation,
+    );
+    return ChatActivityDisclosure.buildTransition(
+      KeyedSubtree(key: ValueKey<String>(row.id), child: row.build()),
+      curved,
     );
   }
 

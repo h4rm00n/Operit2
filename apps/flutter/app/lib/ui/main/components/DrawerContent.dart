@@ -13,6 +13,7 @@ import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../../common/contributions/ChatSidebarTabHost.dart';
+import '../../features/chat/components/part/ChatActivityDisclosure.dart';
 import '../../features/chat/viewmodel/ChatSelectionTransition.dart';
 import '../../features/chat/viewmodel/ChatMessageLookupRequests.dart';
 import '../../features/chat/components/NewChatIntro.dart';
@@ -1435,8 +1436,8 @@ class _WorkspaceHeader extends StatelessWidget {
             const SizedBox(width: 4),
             AnimatedRotation(
               turns: expanded ? 0.5 : 0,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeInOutCubic,
+              duration: ChatActivityDisclosure.duration,
+              curve: ChatActivityDisclosure.curve,
               child: Icon(
                 Icons.expand_more,
                 size: 18,
