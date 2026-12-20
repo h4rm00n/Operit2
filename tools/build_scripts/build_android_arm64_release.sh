@@ -84,10 +84,14 @@ if [[ -n "$ANDROID_SDK_DIR" && -d "$ANDROID_SDK_DIR" ]]; then
   # Some plugin asset builds call `clang` directly, while Android NDKs expose
   # versioned binaries such as clang-19. Add a stable command shim for them.
   NDK_CLANG=""
+  NDK_CLANG_BIN_DIR=""
   for NDK_BIN_DIR in "$ANDROID_SDK_DIR"/ndk/*/toolchains/llvm/prebuilt/*/bin; do
     [[ -d "$NDK_BIN_DIR" ]] || continue
     for CANDIDATE_CLANG in "$NDK_BIN_DIR"/clang-[0-9]*; do
-      [[ -x "$CANDIDATE_CLANG" ]] && NDK_CLANG="$CANDIDATE_CLANG"
+      if [[ -x "$CANDIDATE_CLANG" ]]; then
+        NDK_CLANG="$CANDIDATE_CLANG"
+        NDK_CLANG_BIN_DIR="$NDK_BIN_DIR"
+      fi
     done
   done
   if [[ -n "$NDK_CLANG" ]]; then
@@ -99,7 +103,7 @@ if [[ -n "$ANDROID_SDK_DIR" && -d "$ANDROID_SDK_DIR" ]]; then
     if [[ -x "$NDK_CLANGXX" ]]; then
       ln -sfn "$NDK_CLANGXX" "$NDK_CLANG_SHIM_DIR/clang++"
     fi
-    PATH="$NDK_CLANG_SHIM_DIR:$PATH"
+    PATH="$NDK_CLANG_SHIM_DIR:$NDK_CLANG_BIN_DIR:$PATH"
   fi
 fi
 
@@ -121,6 +125,9 @@ if [[ -z "${XDG_CONFIG_HOME:-}" || ! -w "$XDG_CONFIG_HOME" ]]; then
 fi
 mkdir -p "$XDG_CONFIG_HOME"
 export FLUTTER_SUPPRESS_ANALYTICS=true
+COREPACK_HOME="$REPO_ROOT/tools/release/work/corepack"
+mkdir -p "$COREPACK_HOME"
+export COREPACK_HOME
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "Rust/Cargo is required. Put cargo on PATH or set OPERIT_BUILD_TOOL_ROOT." >&2
