@@ -285,11 +285,10 @@ impl ConversationService {
             let service = summaryService.lock().await;
             service.provider_model()
         };
-        let mut summaryPrompt = FunctionalPrompts::summaryContinuationInstruction(useEnglish);
-        if compressionMode == SummaryCompressionMode::Dynamic {
-            summaryPrompt.push_str("\n\n");
-            summaryPrompt.push_str(FunctionalPrompts::dynamicSummaryPreservationInstruction(useEnglish));
-        }
+        let mut summaryPrompt = match compressionMode {
+            SummaryCompressionMode::Minimal => FunctionalPrompts::summaryContinuationInstruction(useEnglish),
+            SummaryCompressionMode::Dynamic => FunctionalPrompts::dynamicSummaryPreservationInstruction(useEnglish).to_owned(),
+        };
         let executionContext = ToolExecutionManager::currentToolRuntimeContext();
         let summaryChatId = executionContext.as_ref().and_then(|context| context.callerChatId.clone());
         let mut baseSummaryMetadata = std::collections::HashMap::from([
@@ -400,7 +399,10 @@ impl ConversationService {
         })
         .await?;
         let completedAtMs = currentTimeMillis();
-        let mut summaryContent = content.trim().to_string();
+        let mut summaryContent = match compressionMode {
+            SummaryCompressionMode::Minimal => content.trim().to_owned(),
+            SummaryCompressionMode::Dynamic => dynamic_checkpoint(content.trim(), &preparedHistory),
+        };
         let (usage, cacheWriteTokens, reasoningTokens, reportedUsage) = {
             let service = summaryService.lock().await;
             (
@@ -720,6 +722,81 @@ fn insert_option(target: &mut BTreeMap<String, String>, key: &str, value: Option
     if let Some(value) = value {
         target.insert(key.to_string(), value.clone());
     }
+}
+
+/// Expand only model-selected ranges from visible file results or earlier excerpts.
+/// An ambiguous selection falls back to the model's accompanying description.
+fn dynamic_checkpoint(response: &str, history: &[PromptTurn]) -> String {
+    use operit_model::MessagePart::MessagePartKind;
+    let mut lines = response.lines();
+    let active = match lines.next().map(str::trim) {
+        Some("ACTIVE") => true,
+        Some("DONE") => false,
+        _ => return response.to_owned(),
+    };
+    let mut sources = Vec::new();
+    if active {
+        for turn in history.iter().rev() {
+            for part in turn.parts.iter().rev() {
+                if part.kind == MessagePartKind::ToolResult
+                    && !part.incomplete
+                    && part.attributes.get("status").is_none_or(|status| status == "success")
+                    && matches!(part.toolName.as_deref(), Some("read_file" | "read_file_part" | "read_file_full")) {
+                    sources.push(part.attributes.get("model_content").unwrap_or(&part.content).as_str());
+                }
+            }
+            if turn.kind == PromptTurnKind::SUMMARY {
+                for block in turn.content.split("<<<FILE_DATA>>>\n").skip(1) {
+                    if let Some((excerpt, _)) = block.split_once("\n<<<END_FILE_DATA>>>") {
+                        sources.push(excerpt);
+                    }
+                }
+            }
+        }
+    }
+    let mut output = Vec::new();
+    let mut retained = std::collections::HashSet::new();
+    for line in lines {
+        let Some(selection) = line.trim().strip_prefix("@@KEEP ") else {
+            output.push(line.to_owned());
+            continue;
+        };
+        if !active { continue; }
+        let Ok([first, last]) = serde_json::from_str::<[String; 2]>(selection) else { continue; };
+        if first.trim().is_empty() || last.trim().is_empty() { continue; }
+        let mut found: Option<&str> = None;
+        'search: for &source in &sources {
+            let mut start: Option<usize> = None;
+            let mut offset = 0;
+            for row in source.split_inclusive('\n') {
+                if row.trim() == first.trim() {
+                    if start.is_some() {
+                        found = None;
+                        break 'search;
+                    }
+                    start = Some(offset);
+                }
+                offset += row.len();
+                if let Some(begin) = start {
+                    if row.trim() == last.trim() {
+                        let excerpt = source[begin..offset].trim_end_matches('\n');
+                        if found.is_some_and(|old| old != excerpt) {
+                            found = None;
+                            break 'search;
+                        }
+                        found = Some(excerpt);
+                        start = None;
+                    }
+                }
+            }
+        }
+        if let Some(excerpt) = found {
+            if retained.insert(excerpt) && !excerpt.contains("<<<FILE_DATA>>>") && !excerpt.contains("<<<END_FILE_DATA>>>") {
+                output.push(format!("<<<FILE_DATA>>>\n{excerpt}\n<<<END_FILE_DATA>>>"));
+            }
+        }
+    }
+    output.join("\n").trim().to_owned()
 }
 
 /// Keep the cached prefix for the original binding. A different model must not

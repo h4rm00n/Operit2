@@ -267,7 +267,7 @@ class _ChatAreaState extends State<ChatArea>
           );
         })
         .toList(growable: false);
-    if (parkedRows.isEmpty) return transcript;
+    // Keep the transcript at the same tree depth as live rows come and go.
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
@@ -1165,7 +1165,10 @@ class _ChatAreaState extends State<ChatArea>
   void didUpdateWidget(ChatArea oldWidget) {
     super.didUpdateWidget(oldWidget);
     _pruneCompletedParkedRows(widget.messages);
-    if (oldWidget.clients.bridge != widget.clients.bridge) {
+    final bridgeChanged = oldWidget.clients.bridge != widget.clients.bridge;
+    if (bridgeChanged) {
+      _parkedLiveMessageRows.clear();
+      _liveMessageElementKeys.clear();
       _messageTransforms.dispose();
       _messageTransforms = MessageTransformCache(widget.clients);
       _messageRowCache.clear();
@@ -1175,7 +1178,8 @@ class _ChatAreaState extends State<ChatArea>
     _chatBusyNotifier.value = widget.isLoading;
     _layoutScrollController.delegate = widget.scrollController;
     final chatChanged = oldWidget.currentChatId != widget.currentChatId;
-    if (oldWidget.fileDirectory != widget.fileDirectory) {
+    // On a switch the old live element must be parked before clearing the cache.
+    if (!chatChanged && oldWidget.fileDirectory != widget.fileDirectory) {
       _messageRowCache.clear();
     }
     if (chatChanged) {
@@ -1269,12 +1273,18 @@ class _ChatAreaState extends State<ChatArea>
 
   /// Releases retained rows once their persisted message no longer streams.
   void _pruneCompletedParkedRows(List<ChatUiMessage> messages) {
+    _liveMessageElementKeys.removeWhere((identity, key) =>
+        key.currentContext == null && !_parkedLiveMessageRows.containsKey(identity));
     if (_parkedLiveMessageRows.isEmpty) return;
     final messageByTimestamp = <int, ChatUiMessage>{
       for (final message in messages) message.timestamp: message,
     };
     _parkedLiveMessageRows.removeWhere((_, row) {
       if (row.chatId != widget.currentChatId) return false;
+      if (!widget.isLoading && !widget.isLoadingDisplayWindow &&
+          messages.isNotEmpty && !messageByTimestamp.containsKey(row.timestamp)) {
+        return true;
+      }
       final message = messageByTimestamp[row.timestamp];
       return message != null &&
           (message.contentStream == null ||
@@ -1415,21 +1425,23 @@ class _ChatAreaState extends State<ChatArea>
         ],
       ),
     );
+    // Offstage builders must keep the originating chat identity.
+    final menuKey = ValueKey<String>('menu-${_messageWidgetKey(message)}');
     final row = selectionMode
         ? GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () => widget.onToggleMessageSelection(message.timestamp),
             child: messageContent,
           )
-        : widget.currentChatId == null
+        : currentChatId == null
         ? messageContent
         : ValueListenableBuilder<bool>(
             valueListenable: _chatBusyNotifier,
             child: messageContent,
             builder: (context, isChatBusy, child) => MessageContextMenu(
-              key: ValueKey<String>('menu-${_messageWidgetKey(message)}'),
+              key: menuKey,
               message: message,
-              chatId: widget.currentChatId!,
+              chatId: currentChatId,
               messageIndex: messageIndex,
               clients: widget.clients,
               packageManager: widget.packageManager,
