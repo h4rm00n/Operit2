@@ -80,6 +80,27 @@ if [[ -n "$ANDROID_SDK_DIR" && -d "$ANDROID_SDK_DIR" ]]; then
   ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_DIR}"
   ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_SDK_DIR}"
   export ANDROID_HOME ANDROID_SDK_ROOT
+
+  # Some plugin asset builds call `clang` directly, while Android NDKs expose
+  # versioned binaries such as clang-19. Add a stable command shim for them.
+  NDK_CLANG=""
+  for NDK_BIN_DIR in "$ANDROID_SDK_DIR"/ndk/*/toolchains/llvm/prebuilt/*/bin; do
+    [[ -d "$NDK_BIN_DIR" ]] || continue
+    for CANDIDATE_CLANG in "$NDK_BIN_DIR"/clang-[0-9]*; do
+      [[ -x "$CANDIDATE_CLANG" ]] && NDK_CLANG="$CANDIDATE_CLANG"
+    done
+  done
+  if [[ -n "$NDK_CLANG" ]]; then
+    NDK_CLANG_VERSION="${NDK_CLANG##*-}"
+    NDK_CLANGXX="$(dirname "$NDK_CLANG")/clang++-$NDK_CLANG_VERSION"
+    NDK_CLANG_SHIM_DIR="$REPO_ROOT/tools/release/work/build-tools"
+    mkdir -p "$NDK_CLANG_SHIM_DIR"
+    ln -sfn "$NDK_CLANG" "$NDK_CLANG_SHIM_DIR/clang"
+    if [[ -x "$NDK_CLANGXX" ]]; then
+      ln -sfn "$NDK_CLANGXX" "$NDK_CLANG_SHIM_DIR/clang++"
+    fi
+    PATH="$NDK_CLANG_SHIM_DIR:$PATH"
+  fi
 fi
 
 # Use the workspace's LLVM 21 runtime for bindgen when the system has no libclang.
