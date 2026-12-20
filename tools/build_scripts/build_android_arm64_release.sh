@@ -12,6 +12,17 @@ if [[ -z "$OPERIT_BUILD_TOOL_ROOT" && -d /workspace/apkhome ]]; then
 fi
 
 if [[ -n "$OPERIT_BUILD_TOOL_ROOT" ]]; then
+  if [[ -n "${OPERIT_BUILD_JAVA_HOME:-}" ]]; then
+    JAVA_HOME="$OPERIT_BUILD_JAVA_HOME"
+  elif [[ ( -z "${JAVA_HOME:-}" || ! -x "$JAVA_HOME/bin/javac" ) && \
+      -x "$OPERIT_BUILD_TOOL_ROOT/jdk21-headless/usr/lib/jvm/java-21-openjdk-amd64/bin/javac" ]]; then
+    JAVA_HOME="$OPERIT_BUILD_TOOL_ROOT/jdk21-headless/usr/lib/jvm/java-21-openjdk-amd64"
+  fi
+  if [[ -n "${JAVA_HOME:-}" && -x "$JAVA_HOME/bin/javac" ]]; then
+    export JAVA_HOME
+    PATH="$JAVA_HOME/bin:$PATH"
+  fi
+
   if [[ -n "${OPERIT_BUILD_CARGO_HOME:-}" ]]; then
     CARGO_HOME="$OPERIT_BUILD_CARGO_HOME"
     export CARGO_HOME
