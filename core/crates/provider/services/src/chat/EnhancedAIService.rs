@@ -15,7 +15,7 @@ use crate::chat::config::SystemPromptConfig::{
 use crate::chat::config::SystemToolPrompts::SystemToolPrompts;
 use crate::chat::enhance::ConversationService::{
     ConversationService, HistoryHookContext, PrepareConversationHistoryRequest,
-    PromptHistoryHookDispatcher, SystemPromptComposer,
+    PromptHistoryHookDispatcher, SummaryCompressionMode, SystemPromptComposer,
 };
 use crate::chat::enhance::MultiServiceManager::{MultiServiceManager, SharedAIServiceHandle};
 use crate::chat::enhance::ConversationContext::{ConversationContext, ConversationContextCache};
@@ -401,6 +401,7 @@ pub struct SummaryConversationOptions {
     pub workspacePath: Option<String>,
     pub workspaceFolders: Vec<String>,
     pub promptFunctionType: PromptFunctionType,
+    pub compressionMode: SummaryCompressionMode,
 }
 
 impl SendMessageOptions {
@@ -1271,9 +1272,10 @@ impl EnhancedAIService {
         let context = toolRuntimeContextForConfiguration(
             configuration, Some(chatId), options.workspacePath, options.workspaceFolders,
         )?;
+        let compressionMode = options.compressionMode;
         let mut manager = self.multi_service_manager.clone();
         ToolExecutionManager::scopeToolRuntimeContext(context,
-            self.conversation_service.generateSummaryWithProgress(prepared, previousSummary, &mut manager, progress, trigger, onNonFatalError),
+            self.conversation_service.generateSummaryWithProgress(prepared, previousSummary, &mut manager, compressionMode, progress, trigger, onNonFatalError),
         ).await
     }
 

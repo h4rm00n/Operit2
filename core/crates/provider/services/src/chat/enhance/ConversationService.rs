@@ -31,6 +31,16 @@ use crate::chat::llmprovider::MediaLinkParser::unescape_xml_attribute;
 const FILE_MUTATION_TOOL_NAMES: &[&str] = &["apply_file", "write_file", "edit_file", "create_file"];
 pub type SummaryProgressCallback = Arc<dyn Fn(&'static str) + Send + Sync>;
 
+/// Controls how much detail a generated context checkpoint should retain.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SummaryCompressionMode {
+    /// Keep the existing compact, general-purpose summary behavior.
+    #[default]
+    Minimal,
+    /// Preserve task-relevant details so the next turn can continue without rereading sources.
+    Dynamic,
+}
+
 /// Identifies the automatic threshold check that requested compaction.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -254,6 +264,7 @@ impl ConversationService {
         context: ConversationContext,
         previousSummary: Option<String>,
         multiServiceManager: &mut MultiServiceManager,
+        compressionMode: SummaryCompressionMode,
         progress: Option<SummaryProgressCallback>,
         trigger: Option<SummaryTriggerContext>,
         onNonFatalError: Arc<dyn Fn(String) + Send + Sync>,
@@ -275,6 +286,10 @@ impl ConversationService {
             service.provider_model()
         };
         let mut summaryPrompt = FunctionalPrompts::summaryContinuationInstruction(useEnglish);
+        if compressionMode == SummaryCompressionMode::Dynamic {
+            summaryPrompt.push_str("\n\n");
+            summaryPrompt.push_str(FunctionalPrompts::dynamicSummaryPreservationInstruction(useEnglish));
+        }
         let executionContext = ToolExecutionManager::currentToolRuntimeContext();
         let summaryChatId = executionContext.as_ref().and_then(|context| context.callerChatId.clone());
         let mut baseSummaryMetadata = std::collections::HashMap::from([

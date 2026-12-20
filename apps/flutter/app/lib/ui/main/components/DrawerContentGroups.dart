@@ -460,12 +460,15 @@ class _GroupSectionHeaderState extends State<_GroupSectionHeader> {
                           ),
                         ),
                         const SizedBox(width: 2),
-                        Icon(
-                          widget.expanded
-                              ? Icons.expand_less
-                              : Icons.expand_more,
-                          size: 17,
-                          color: appearance.itemColor.withValues(alpha: 0.62),
+                        AnimatedRotation(
+                          turns: widget.expanded ? 0.5 : 0,
+                          duration: const Duration(milliseconds: 180),
+                          curve: Curves.easeInOutCubic,
+                          child: Icon(
+                            Icons.expand_more,
+                            size: 17,
+                            color: appearance.itemColor.withValues(alpha: 0.62),
+                          ),
                         ),
                       ],
                     ),

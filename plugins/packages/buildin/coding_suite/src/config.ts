@@ -17,7 +17,7 @@ export const DEFAULT_PROMPT = `你是运行在 Operit 中的编程 agent。根�
 export interface Binding { base: string; workspace: string | null; }
 export interface MemoryJob { id: string; chatId: string; timestamp: number; variant: number; path: string; turns: { kind: string; content: string }[]; summary: string | null; error: string | null; }
 
-/** Opens the single main-runtime configuration and durable background queue. */
+/** Opens the single main-runtime configuration; jobs remains for legacy queue preservation only. */
 export async function config() {
     return PluginConfig.use("settings", { prompt: DEFAULT_PROMPT, memoryEnabled: true,
         bindings: {} as Record<string, Binding>, jobs: [] as MemoryJob[] });

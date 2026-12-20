@@ -71,8 +71,9 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
   const visible = parent.agents.filter(child => showClosed || isActive(child.status));
   const activeCount = parent.agents.filter(child => isActive(child.status)).length;
   const content: ComposeNode[] = [];
-  // Idle agent lists never reserve composer space.
-  if (activeCount > 0) {
+  // Keep the history control available after a child stops or a runtime restart
+  // marks its last observed turn as interrupted.
+  if (parent.agents.length > 0) {
     const rows: ComposeNode[] = [
       ctx.UI.Row({ key: "subagents.header", fillMaxWidth: true,
         padding: { horizontal: 12, vertical: 4 }, spacing: 4, verticalAlignment: "center",
@@ -108,5 +109,5 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
     ));
   }
 
-  return ctx.UI.Column({ key: "subagents.composer", fillMaxWidth: true, paddingHorizontal: 0, paddingBottom: activeCount > 0 ? 8 : 0 }, content);
+  return ctx.UI.Column({ key: "subagents.composer", fillMaxWidth: true, paddingHorizontal: 0, paddingBottom: parent.agents.length > 0 ? 8 : 0 }, content);
 }

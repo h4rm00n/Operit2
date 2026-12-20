@@ -32,6 +32,7 @@ use operit_model::ModelConfigData::ModelSummarySettings;
 use operit_model::PromptFunctionType::PromptFunctionType;
 use operit_providers::chat::EnhancedAIService::{EnhancedAIService, SendMessageOptions};
 use operit_providers::chat::enhance::ConversationService::{SummaryTriggerContext, SummaryTriggerPoint};
+use operit_providers::chat::enhance::ConversationService::SummaryCompressionMode;
 use operit_providers::runtime_support::ChatConfigurationResult;
 use operit_util::AppLogger::AppLogger;
 use operit_util::ChainLogger::{self, SEND_CHAIN};
@@ -58,6 +59,7 @@ struct ConversationSummaryRequest {
     chatModelIdOverride: Option<String>,
     autoContinue: bool,
     trigger: Option<SummaryTriggerContext>,
+    compressionMode: SummaryCompressionMode,
 }
 
 /// Separates optional history scheduling from the token guard needed during every persisted tool loop.
@@ -100,7 +102,30 @@ pub struct MessageCoordinationDelegate {
     pub nonFatalErrorCollectorJob: Option<String>,
 }
 
+/// Read the same preference as the Flutter selector only when a summary is requested.
+pub(crate) fn savedCompressionMode(
+    storage: Arc<dyn operit_host_api::RuntimeStorageHost>,
+) -> SummaryCompressionMode {
+    use crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager;
+    let enabled = PreferenceStorageManager::withStorage(storage)
+        .getPreference("user_preferences.preferences.json", "dynamic_context_compression")
+        .ok()
+        .flatten()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false);
+    if enabled {
+        SummaryCompressionMode::Dynamic
+    } else {
+        SummaryCompressionMode::Minimal
+    }
+}
+
 impl MessageCoordinationDelegate {
+    fn preferredCompressionMode(&self) -> SummaryCompressionMode {
+        savedCompressionMode(self.messageProcessingDelegate.modelConfigManager.storageHost())
+    }
+
+
     /// Creates a coordinator from history and message-processing delegates.
     pub fn new(
         chatHistoryDelegate: ChatHistoryDelegate,
@@ -900,6 +925,7 @@ impl MessageCoordinationDelegate {
                         chatProviderIdOverride: Some(providerId),
                         chatModelIdOverride: Some(modelId),
                         autoContinue: false,
+                        compressionMode: self.preferredCompressionMode(),
                         trigger: Some(SummaryTriggerContext {
                             current_tokens: window,
                             max_tokens: maxTokens,
@@ -963,6 +989,7 @@ impl MessageCoordinationDelegate {
                     configuration: configuration.clone(), promptFunctionType: PromptFunctionType::CHAT,
                     chatProviderIdOverride: None, chatModelIdOverride: None,
                     autoContinue: false,
+                    compressionMode: self.preferredCompressionMode(),
                     trigger: Some(SummaryTriggerContext {
                         current_tokens: window,
                         max_tokens: settings.context.maxContextTokens,
@@ -1190,6 +1217,7 @@ impl MessageCoordinationDelegate {
             workspacePath: self.chatHistoryDelegate.primaryWorkspacePathForChat(&chat),
             workspaceFolders: self.chatHistoryDelegate.workspaceFolderPathsForChat(&chat),
             promptFunctionType: request.promptFunctionType.clone(),
+            compressionMode: request.compressionMode,
         };
         let summaryInput = messages.clone();
         let summary =
@@ -1237,6 +1265,22 @@ impl MessageCoordinationDelegate {
         enhancedAiService: &mut EnhancedAIService,
         chatId: String,
     ) -> Result<bool, String> {
+        self.manuallySummarizeConversationForChatWithMode(
+            enhancedAiService,
+            chatId,
+            self.preferredCompressionMode(),
+        )
+        .await
+    }
+
+    /// Runs manual compaction with the requested balance between brevity and retained detail.
+    #[allow(non_snake_case)]
+    pub async fn manuallySummarizeConversationForChatWithMode(
+        &mut self,
+        enhancedAiService: &mut EnhancedAIService,
+        chatId: String,
+        compressionMode: SummaryCompressionMode,
+    ) -> Result<bool, String> {
         if self
             .messageProcessingDelegate
             .summaryTaskForChat(&chatId)
@@ -1269,6 +1313,7 @@ impl MessageCoordinationDelegate {
                 chatModelIdOverride: self.currentChatModelIdOverride.clone(),
                 autoContinue: false,
                 trigger: None,
+                compressionMode,
             },
         )?.await?;
         Ok(true)
@@ -1312,6 +1357,7 @@ impl MessageCoordinationDelegate {
                     chatProviderIdOverride: request.chatProviderIdOverride.clone(),
                     chatModelIdOverride: request.chatModelIdOverride.clone(),
                     autoContinue: true,
+                    compressionMode: self.preferredCompressionMode(),
                     trigger: None,
                 },
             )?

@@ -322,7 +322,14 @@ class _DrawerContentState extends State<DrawerContent> {
     final switchStartedAt = Stopwatch()..start();
     if (mounted) setState(() => _errorMessage = null);
     try {
-      if (chatId != widget.currentChatId) ChatSelectionTransition.begin(chatId);
+      if (chatId == widget.currentChatId) {
+        // Reopening the selected chat only needs to reveal its page. Calling
+        // switchChat again forces Core to rebind the active conversation and
+        // can briefly replace its live transcript with a loading state.
+        widget.onConversationActivated();
+        return;
+      }
+      ChatSelectionTransition.begin(chatId);
       widget.onConversationActivated();
       await _chatCoreProxy.switchChat(chatId: chatId);
       ClientLogger.v(
@@ -1426,10 +1433,15 @@ class _WorkspaceHeader extends StatelessWidget {
               canDelete: onDelete != null,
             ),
             const SizedBox(width: 4),
-            Icon(
-              expanded ? Icons.expand_less : Icons.expand_more,
-              size: 18,
-              color: appearance.itemColor.withValues(alpha: 0.70),
+            AnimatedRotation(
+              turns: expanded ? 0.5 : 0,
+              duration: const Duration(milliseconds: 180),
+              curve: Curves.easeInOutCubic,
+              child: Icon(
+                Icons.expand_more,
+                size: 18,
+                color: appearance.itemColor.withValues(alpha: 0.70),
+              ),
             ),
           ],
         ),

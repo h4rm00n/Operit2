@@ -1833,7 +1833,7 @@ class _VideoThemeBackgroundState extends State<_VideoThemeBackground> {
   }
 }
 
-String operitMessageFontFamily(
+String? operitMessageFontFamily(
   ThemePreferenceSnapshot themePreferenceSnapshot, {
   required bool isUser,
 }) {
@@ -1874,15 +1874,16 @@ List<String> operitMessageFontFamilyFallback(
 }
 
 /// Resolves the primary font family configured for [themePreferenceSnapshot].
-String operitThemeFontFamily(ThemePreferenceSnapshot themePreferenceSnapshot) =>
-    _fontFamily(themePreferenceSnapshot);
+String? operitThemeFontFamily(
+  ThemePreferenceSnapshot themePreferenceSnapshot,
+) => _fontFamily(themePreferenceSnapshot);
 
 /// Resolves the font family fallback chain configured for [themePreferenceSnapshot].
 List<String> operitThemeFontFamilyFallback(
   ThemePreferenceSnapshot themePreferenceSnapshot,
 ) => _fontFamilyFallback(themePreferenceSnapshot);
 
-String _fontFamily(ThemePreferenceSnapshot themePreferenceSnapshot) {
+String? _fontFamily(ThemePreferenceSnapshot themePreferenceSnapshot) {
   return _fontFamilyForSettings(
     fontType: themePreferenceSnapshot.fontType,
     systemFontName: themePreferenceSnapshot.systemFontName,
@@ -1890,7 +1891,7 @@ String _fontFamily(ThemePreferenceSnapshot themePreferenceSnapshot) {
   );
 }
 
-String _fontFamilyForSettings({
+String? _fontFamilyForSettings({
   required String fontType,
   required String? systemFontName,
   required String? customFontPath,
@@ -1907,9 +1908,8 @@ String _fontFamilyForSettings({
   return switch (systemFontName) {
     UserPreferencesManager.SYSTEM_FONT_SERIF => 'Georgia',
     UserPreferencesManager.SYSTEM_FONT_MONOSPACE => 'Cascadia Mono',
-    UserPreferencesManager.SYSTEM_FONT_SANS_SERIF ||
-    UserPreferencesManager.SYSTEM_FONT_DEFAULT ||
-    null => _defaultFontFamily,
+    UserPreferencesManager.SYSTEM_FONT_SANS_SERIF => 'sans-serif',
+    UserPreferencesManager.SYSTEM_FONT_DEFAULT || null => _defaultFontFamily,
     _ => _defaultFontFamily,
   };
 }

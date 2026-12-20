@@ -92,6 +92,7 @@ class InputMenuPopupTransition extends StatefulWidget {
     this.targetRect,
     this.popupLeft,
     this.popupWidth,
+    this.opensBelowAnchor = false,
   }) : assert(child != null || builder != null);
 
   final Alignment alignment;
@@ -101,6 +102,7 @@ class InputMenuPopupTransition extends StatefulWidget {
   final Rect? targetRect;
   final double? popupLeft;
   final double? popupWidth;
+  final bool opensBelowAnchor;
 
   @override
   State<InputMenuPopupTransition> createState() =>
@@ -258,7 +260,10 @@ class InputMenuPopupTransitionState extends State<InputMenuPopupTransition>
             } else {
               dx = 0.0;
             }
-            dy = (8.0 + rect.height * 0.90) * (1.0 - t);
+            dy =
+                (8.0 + rect.height * 0.90) *
+                (1.0 - t) *
+                (widget.opensBelowAnchor ? -1.0 : 1.0);
           } else {
             final s = (0.90 + 0.10 * t).clamp(0.20, 1.06);
             scaleX = s;

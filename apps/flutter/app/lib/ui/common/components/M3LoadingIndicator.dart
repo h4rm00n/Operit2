@@ -5,10 +5,16 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 class M3LoadingIndicator extends StatefulWidget {
-  const M3LoadingIndicator({super.key, this.size = 36, this.color});
+  const M3LoadingIndicator({
+    super.key,
+    this.size = 36,
+    this.color,
+    this.duration = const Duration(milliseconds: 1320),
+  });
 
   final double size;
   final Color? color;
+  final Duration duration;
 
   @override
   State<M3LoadingIndicator> createState() => _M3LoadingIndicatorState();
@@ -18,8 +24,17 @@ class _M3LoadingIndicatorState extends State<M3LoadingIndicator>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller = AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1320),
+    duration: widget.duration,
   )..repeat();
+
+  @override
+  void didUpdateWidget(covariant M3LoadingIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.duration != widget.duration) {
+      _controller.duration = widget.duration;
+      _controller.repeat();
+    }
+  }
 
   @override
   void dispose() {
@@ -119,13 +134,20 @@ class _M3LoadingPolygonPainter extends CustomPainter {
 }
 
 class M3LoadingPane extends StatelessWidget {
-  const M3LoadingPane({super.key, this.size = 38});
+  const M3LoadingPane({
+    super.key,
+    this.size = 38,
+    this.duration = const Duration(milliseconds: 1320),
+  });
 
   final double size;
+  final Duration duration;
 
   @override
   Widget build(BuildContext context) {
-    return Center(child: M3LoadingIndicator(size: size));
+    return Center(
+      child: M3LoadingIndicator(size: size, duration: duration),
+    );
   }
 }
 

@@ -1,4 +1,5 @@
-import { config, join, memoryPath, type Binding } from "./config";
+import { config, join, type Binding } from "./config";
+import { memoryDirectorySection } from "./memory";
 
 /** Refreshes project context in the main runtime, including edits made since the last request. */
 export async function composeContext(request: { binding: Binding }): Promise<string> {
@@ -13,16 +14,7 @@ export async function composeContext(request: { binding: Binding }): Promise<str
             sections.push("Project instructions (" + path + "):\n" + (await Tools.Files.read(path)).content);
         }
     }
-    if (settings.memoryEnabled) {
-        const path = memoryPath(request.binding);
-        const file = await Tools.Files.exists(path);
-        if (file.exists) {
-            if (file.isDirectory) throw new Error("Project timeline must be a file");
-            sections.push("Project timeline: " + path
-                + "\nThe background worker appends dated summaries here."
-                + " Search it with grep/rg only when historical context is relevant; read matching sections and verify current facts. Do not load the whole file by default or overwrite past entries.");
-        }
-    }
+    if (settings.memoryEnabled) sections.push(await memoryDirectorySection(request.binding));
     return sections.join("\n\n");
 }
 

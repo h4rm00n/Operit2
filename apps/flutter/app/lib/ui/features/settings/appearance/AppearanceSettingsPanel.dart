@@ -4054,7 +4054,7 @@ String _backgroundImageLabel(AppLocalizations l10n, String? imagePath) {
 
 enum _FontSection { normal, code, bubble }
 
-enum _FontSourceKind { system, device, file }
+enum _FontSourceKind { system, systemDefault, device, file }
 
 class _FontSlotSection extends StatefulWidget {
   const _FontSlotSection({required this.snapshot, required this.controller});
@@ -4071,10 +4071,18 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
   bool _editingSeparateFonts = false;
 
   /// Resolves the same source options for all font slots.
-  _FontSourceKind _fontSource(String fontType) {
+  _FontSourceKind _fontSource(
+    String fontType, {
+    String? systemFontName,
+    bool includeSystemDefault = false,
+  }) {
     return switch (fontType) {
       UserPreferencesManager.FONT_TYPE_DEVICE => _FontSourceKind.device,
       UserPreferencesManager.FONT_TYPE_FILE => _FontSourceKind.file,
+      _
+          when includeSystemDefault &&
+              systemFontName == UserPreferencesManager.SYSTEM_FONT_SANS_SERIF =>
+        _FontSourceKind.systemDefault,
       _ => _FontSourceKind.system,
     };
   }
@@ -4157,7 +4165,11 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
     required String? systemFontName,
     required String? customFontPath,
   }) {
-    final source = _fontSource(fontType);
+    final source = _fontSource(
+      fontType,
+      systemFontName: systemFontName,
+      includeSystemDefault: true,
+    );
     final hasFile =
         fontType == UserPreferencesManager.FONT_TYPE_FILE &&
         customFontPath != null &&
@@ -4173,7 +4185,18 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
         SatinSegmentedControl<_FontSourceKind>(
           value: source,
           onChanged: (next) {
-            if (next == _FontSourceKind.system) {
+            if (next == _FontSourceKind.systemDefault) {
+              unawaited(
+                _saveSideFont(
+                  saveUser: saveUser,
+                  saveAi: saveAi,
+                  active: true,
+                  fontType: UserPreferencesManager.FONT_TYPE_SYSTEM,
+                  systemFontName: UserPreferencesManager.SYSTEM_FONT_SANS_SERIF,
+                  customFontPath: '',
+                ),
+              );
+            } else if (next == _FontSourceKind.system) {
               unawaited(
                 _saveSideFont(
                   saveUser: saveUser,
@@ -4205,6 +4228,11 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
               value: _FontSourceKind.system,
               icon: null,
               label: context.l10n.uiAppearanceSettingsPanelLabel14,
+            ),
+            (
+              value: _FontSourceKind.systemDefault,
+              icon: null,
+              label: l10n.settingsAppearanceFontSystemDefault,
             ),
             (
               value: _FontSourceKind.device,
@@ -4250,7 +4278,7 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
               currentName: systemFontName,
             ),
           )
-        else
+        else if (source == _FontSourceKind.file)
           _SatinFontAssetTile(
             icon: Icons.folder_open_outlined,
             title: l10n.settingsAppearanceCustomFont,
@@ -4314,7 +4342,11 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
 
     final snapshot = widget.snapshot;
     final themeController = widget.controller;
-    final normalSource = _fontSource(snapshot.fontType);
+    final normalSource = _fontSource(
+      snapshot.fontType,
+      systemFontName: snapshot.systemFontName,
+      includeSystemDefault: true,
+    );
     final codeSource = _fontSource(snapshot.codeFontType);
     final hasCustomFont =
         snapshot.fontType == UserPreferencesManager.FONT_TYPE_FILE &&
@@ -4392,7 +4424,17 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
               child: SatinSegmentedControl<_FontSourceKind>(
                 value: normalSource,
                 onChanged: (next) {
-                  if (next == _FontSourceKind.system) {
+                  if (next == _FontSourceKind.systemDefault) {
+                    unawaited(
+                      themeController.saveThemeSettings(
+                        fontType: UserPreferencesManager.FONT_TYPE_SYSTEM,
+                        systemFontName:
+                            UserPreferencesManager.SYSTEM_FONT_SANS_SERIF,
+                        useCustomFont: false,
+                        customFontPath: '',
+                      ),
+                    );
+                  } else if (next == _FontSourceKind.system) {
                     unawaited(
                       themeController.saveThemeSettings(
                         fontType: UserPreferencesManager.FONT_TYPE_SYSTEM,
@@ -4421,6 +4463,11 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
                         value: _FontSourceKind.system,
                         icon: null,
                         label: context.l10n.uiAppearanceSettingsPanelLabel14,
+                      ),
+                      (
+                        value: _FontSourceKind.systemDefault,
+                        icon: null,
+                        label: l10n.settingsAppearanceFontSystemDefault,
                       ),
                       (
                         value: _FontSourceKind.device,
@@ -4465,7 +4512,7 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
                   snapshot.systemFontName,
                 ),
               )
-            else
+            else if (normalSource == _FontSourceKind.file)
               _SatinFontAssetTile(
                 icon: Icons.folder_open_outlined,
                 title: l10n.settingsAppearanceCustomFont,
