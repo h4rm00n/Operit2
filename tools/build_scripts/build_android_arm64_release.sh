@@ -25,8 +25,8 @@ if [[ -n "$OPERIT_BUILD_TOOL_ROOT" ]]; then
   if [[ -n "${OPERIT_BUILD_RUSTUP_HOME:-}" ]]; then
     RUSTUP_HOME="$OPERIT_BUILD_RUSTUP_HOME"
     export RUSTUP_HOME
-  elif [[ -z "${RUSTUP_HOME:-}" && -x "$OPERIT_BUILD_TOOL_ROOT/operit-rustup/bin/rustup" ]]; then
-    RUSTUP_HOME="${OPERIT_BUILD_RUSTUP_HOME:-$OPERIT_BUILD_TOOL_ROOT/operit-rustup}"
+  elif [[ -z "${RUSTUP_HOME:-}" && -d "$OPERIT_BUILD_TOOL_ROOT/operit-rustup/toolchains" ]]; then
+    RUSTUP_HOME="$OPERIT_BUILD_TOOL_ROOT/operit-rustup"
     export RUSTUP_HOME
   fi
   if [[ -x "$OPERIT_BUILD_TOOL_ROOT/.pub-cache/bin/fvm" ]]; then
