@@ -47,14 +47,18 @@ destination.
 ## Project memory
 
 Memory records are stored in the plugin-owned `coding-memory.sqlite`, separated
-by the Host-captured workspace or conversation output directory. Conversations
+by workspace, falling back to the native chat group and finally the conversation output directory.
+The toolbox Coding Memory browser lists stored scopes, including historical directories.
+JSON export saves the current records including archived items, without revision history.
+Append skips duplicate titles. Replace removes editable records and revisions in the selected
+scope atomically and preserves original legacy archives. Conversations
 bound to the same workspace share records. The model cannot select or override
 the memory scope.
 
 On every model request, including after conversation context compaction, the
 system prompt includes a compact directory of categories and important pinned
 records. Full memory bodies are not injected by default. The current coding
-assistant uses `search_memory`, `read_memory`, `write_memory` and
+assistant uses `search_memory`, `read_memory`, `write_memory`, `delete_memory` and
 `memory_history` when the task needs them. These are ordinary assistant tool
 calls, visible in conversation details. A tool write is explicit and
 version-checked; there is no background `MEMORY` model or automatic chat

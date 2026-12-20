@@ -2,12 +2,16 @@ import screen from "./settings.ui.js";
 import memoryScreen from "./memory.ui.js";
 import { config } from "./config";
 import { composeContext, recordBinding, onCodingPrompt, onCodingBinding } from "./prompt";
-import { browseMemory, memoryHistory, readMemory, searchMemory, writeMemory } from "./memory";
+import { browserRead, memoryScopes, transferMemory, deleteMemory, browseMemory, memoryHistory, readMemory, searchMemory, writeMemory } from "./memory";
 
 export { onCodingPrompt, onCodingBinding } from "./prompt";
 
 ToolPkg.ipc.on("coding.context", composeContext);
 ToolPkg.ipc.on("coding.binding", recordBinding);
+ToolPkg.ipc.on("coding.memory.delete", deleteMemory);
+ToolPkg.ipc.on("coding.memory.scopes", memoryScopes);
+ToolPkg.ipc.on("coding.memory.transfer", transferMemory);
+ToolPkg.ipc.on("coding.memory.browserRead", browserRead);
 ToolPkg.ipc.on("coding.memory.search", searchMemory);
 ToolPkg.ipc.on("coding.memory.browse", browseMemory);
 ToolPkg.ipc.on("coding.memory.read", readMemory);
@@ -41,5 +45,6 @@ export function registerToolPkg(): boolean {
     const memoryTitle = { zh: "记忆", en: "Memory", ru: "Память" };
     ToolPkg.registerUiRoute({ id: "memory", route: memoryRoute, title: memoryTitle, runtime: "compose_dsl", keepAlive: true, screen: memoryScreen });
     ToolPkg.registerNavigationEntry({ id: "coding-memory-sidebar-tab", route: memoryRoute, title: memoryTitle, surface: "chat_sidebar_tabs", icon: "Memory", order: 160, params: {} });
+    ToolPkg.registerNavigationEntry({ id: "coding-memory-library", route: memoryRoute, title: { zh: "编程记忆", en: "Coding memory" }, surface: "toolbox", icon: "Memory", order: 161 });
     return true;
 }

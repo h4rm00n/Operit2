@@ -1483,6 +1483,7 @@ fn buildChatInfo(
     currentChatId: Option<&str>,
 ) -> ChatInfo {
     ChatInfo {
+        group: JsNullable::from_option(chat.group.clone()),
         id: chat.id.clone(),
         title: chat.title.clone(),
         messageCount: messageCounts.get(&chat.id).copied().unwrap_or(0),

@@ -1,6 +1,7 @@
 // ignore_for_file: file_names
 
 import 'package:flutter/foundation.dart';
+import 'package:operit_ui/operit_ui.dart' show ThemePreferenceDefaults;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -770,9 +771,24 @@ class _ChatKeyboardLift extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
-    return Transform.translate(
-      offset: Offset(0, -keyboardInset),
-      child: child,
+    final prefs = OperitTheme.of(context).themePreferenceSnapshot;
+    final scheme = Theme.of(context).colorScheme;
+    final background = prefs.inputBackgroundColor;
+    final color = background != null
+        ? Color(background)
+        : prefs.inputStyle == ThemePreferenceDefaults.INPUT_STYLE_AGENT
+            ? scheme.surfaceContainer
+            : scheme.surface;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Transform.translate(offset: Offset(0, -keyboardInset), child: child),
+        if (keyboardInset > 0)
+          Positioned(
+            bottom: 0, left: 0, right: 0, height: keyboardInset,
+            child: ColoredBox(color: Color.alphaBlend(color, scheme.surface)),
+          ),
+      ],
     );
   }
 }

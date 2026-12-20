@@ -784,6 +784,7 @@ export interface ChatCreationResultData {
  * Summarizes a workspace conversation's activity, token use, and current status.
  */
 export interface ChatInfo {
+  group: string | null;
   /**
    * Chat ID
    */

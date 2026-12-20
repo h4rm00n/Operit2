@@ -36,7 +36,37 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
     const colors = ctx.MaterialTheme.colorScheme;
     const [chatSidebar] = ctx.useState<{ currentChatId?: string }>("chatSidebar", {});
     const [routeChatId] = ctx.useState<string>("chatId", "");
-    const chatId = chatSidebar.currentChatId || routeChatId;
+    const activeChat = chatSidebar.currentChatId || routeChatId;
+    type Scope = { owner: string; label: string; current: boolean };
+    const [scopes, setScopes] = ctx.useState<Scope[]>("memory-scopes", []);
+    const [chatId, choose] = ctx.useState("memory-owner", "");
+    const [revision, refresh] = ctx.useState("memory-revision", 0);
+    const [notice, notify] = ctx.useState("memory-notice", "");
+    const [confirmOwner, confirm] = ctx.useState("memory-confirm", "");
+    ctx.useEffect("memory-owners", () => {
+        let live = true;
+        void ToolPkg.ipc.call<{ chatId: string }, Scope[]>("coding.memory.scopes", { chatId: activeChat }, { targetRuntime: "main" })
+            .then(rows => {
+                if (!live) return;
+                setScopes(rows);
+                choose(rows.find(row => row.current)?.owner ?? rows[0]?.owner ?? "");
+            }).catch(reason => { if (live) notify(String(reason)); });
+        return () => { live = false; };
+    }, [activeChat]);
+
+    async function transfer(mode: "append" | "replace" | "export") {
+        confirm("");
+        try {
+            const file = mode === "export" ? null : await ctx.openFilePicker({ picker: "document", allowMultiple: false, mimeTypes: ["application/json"] });
+            if (file && (file.cancelled || !file.files.length)) return;
+            const result = await ToolPkg.ipc.call<{ owner: string; mode: string; path?: string }, string>(
+                "coding.memory.transfer", { owner: chatId, mode, ...(file ? { path: file.files[0].path } : {}) }, { targetRuntime: "main" });
+            if (mode === "export") {
+                const saved = await ctx.saveFile({ suggestedName: "coding-memory.json", content: result, extensions: ["json"], mimeType: "application/json" });
+                if (!saved.cancelled) notify("已导出记忆");
+            } else { notify(result); refresh(revision + 1); }
+        } catch (error) { notify(String(error)); }
+    }
     const [category, setCategory] = ctx.useState<string | null>("memory-category", null);
     const [includeArchived, setIncludeArchived] = ctx.useState("memory-archived", false);
     const [page, setPage] = ctx.useState<MemoryBrowsePage | null>("memory-page", null);
@@ -85,7 +115,7 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
                 if (active && requestGeneration.current === generation) setLoading(false);
             });
         return () => { active = false; };
-    }, [chatId, category, includeArchived]);
+    }, [chatId, category, includeArchived, revision]);
 
     /** Opens the full record only after its visible directory row is selected. */
     async function openMemory(item: MemorySummary): Promise<void> {
@@ -96,7 +126,7 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
         setDetailLoading(true);
         try {
             const result = await ToolPkg.ipc.call<{ chatId: string; id: string }, MemoryDetails>(
-                "coding.memory.read", { chatId, id: item.id }, { targetRuntime: "main" });
+                "coding.memory.browserRead", { chatId, id: item.id }, { targetRuntime: "main" });
             if (requestGeneration.current === generation) setDetails(result);
         } catch (reason) {
             if (requestGeneration.current === generation) setDetailError(reason instanceof Error ? reason.message : String(reason));
@@ -220,8 +250,21 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
             UI.Text({ text: selectedId !== null ? (category ?? "记忆目录") : "全部目录", style: "labelMedium" }),
         ]));
     }
-    header.push(UI.Text({ text: selectedId !== null ? (details?.title ?? "记忆详情") : (category ?? "当前对话的项目记忆"), style: "titleMedium", color: colors.onSurface }));
-    header.push(UI.Text({ text: "按当前对话关联的工作区读取；绑定同一工作区的对话会共享这些记忆。", style: "bodySmall", color: colors.onSurfaceVariant }));
+    header.push(UI.Text({ text: selectedId !== null ? (details?.title ?? "记忆详情") : (category ?? "项目与分组记忆"), style: "titleMedium", color: colors.onSurface }));
+    if (!selectedId && !category) {
+        const button = (text: string, onClick: () => void) => UI.OutlinedButton({ onClick }, UI.Text({ text, inheritStyle: true }));
+        for (const scope of scopes) header.push(button((scope.owner === chatId ? "✓ " : "") + scope.label, () => {
+            choose(scope.owner); confirm(""); notify("");
+        }));
+        if (chatId) {
+            header.push(button("另存为 JSON", () => void transfer("export")),
+                button("导入新增（跳过同名）", () => void transfer("append")),
+                button("导入覆盖", () => confirm(chatId)));
+            if (confirmOwner === chatId) header.push(button("确认替换当前库及修订（保留旧档案）并选文件", () => void transfer("replace")),
+                button("取消", () => confirm("")));
+        }
+        if (notice) header.push(UI.Text({ text: notice, style: "bodySmall" }));
+    }
     if (selectedId === null) header.push(UI.Row({ fillMaxWidth: true, spacing: 8, verticalAlignment: "center" }, [
         UI.Text({ text: "包含已归档", style: "bodySmall", color: colors.onSurfaceVariant, weight: 1 }),
         UI.Switch({ checked: includeArchived, onCheckedChange: setIncludeArchived }),

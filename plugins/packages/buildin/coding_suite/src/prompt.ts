@@ -23,7 +23,7 @@ export async function onCodingPrompt(event: ToolPkg.SystemPromptComposeHookEvent
     const payload = event.eventPayload;
     if (payload.stage !== "compose_system_prompt_sections" || payload.promptFunctionType !== "CHAT" || !payload.chatId) return null;
     if (typeof payload.systemPrompt !== "string") throw new Error("Coding Suite requires the composed system prompt");
-    const binding = promptBinding(payload.metadata);
+    const binding = await promptBinding(payload.metadata, payload.chatId);
     const content = await ToolPkg.ipc.call<{ binding: Binding }, string>("coding.context", { binding }, { targetRuntime: "main" });
     return content === "" ? null : { systemPrompt: content + "\n\n" + payload.systemPrompt };
 }
@@ -32,7 +32,7 @@ export async function onCodingPrompt(event: ToolPkg.SystemPromptComposeHookEvent
 export async function onCodingBinding(event: ToolPkg.PromptFinalizeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
     if (payload.stage !== "before_send_to_model" || payload.promptFunctionType !== "CHAT" || !payload.chatId) return null;
-    await ToolPkg.ipc.call("coding.binding", { chatId: payload.chatId, binding: promptBinding(payload.metadata) }, { targetRuntime: "main" });
+    await ToolPkg.ipc.call("coding.binding", { chatId: payload.chatId, binding: await promptBinding(payload.metadata, payload.chatId) }, { targetRuntime: "main" });
     return null;
 }
 
@@ -40,19 +40,20 @@ export async function onCodingBinding(event: ToolPkg.PromptFinalizeHookEvent): P
 export async function recordBinding(request: { chatId: string; binding: Binding }): Promise<void> {
     const settings = await config();
     const previous = settings.bindings[request.chatId];
-    if (previous?.base !== request.binding.base || previous?.workspace !== request.binding.workspace) {
+    if (previous?.group !== request.binding.group || previous?.base !== request.binding.base || previous?.workspace !== request.binding.workspace) {
         settings.bindings = { ...settings.bindings, [request.chatId]: request.binding };
         await PluginConfig.flush(settings);
     }
 }
 
 /** Resolves coding context from the same Host-owned roots used by file tools. */
-function promptBinding(metadata: ToolPkg.HookMetadata | undefined): Binding {
+async function promptBinding(metadata: ToolPkg.HookMetadata | undefined, chatId: string): Promise<Binding> {
     const workspace = metadata?.workspacePath;
     const output = metadata?.outputPath;
     if (workspace !== null && workspace !== undefined && (typeof workspace !== "string" || workspace === "")) throw new Error("Invalid workspace VFS path");
-    return typeof workspace === "string" ? { base: workspace, workspace }
-        : { base: requireOutputPath(output), workspace: null };
+    if (typeof workspace === "string") return { base: workspace, workspace };
+    const group = (await Tools.Chat.listAll()).chats.find(chat => chat.id === chatId)?.group;
+    return { base: requireOutputPath(output), workspace: null, ...(group ? { group } : {}) };
 }
 
 /** Requires the host's actual conversation output binding when no workspace is selected. */

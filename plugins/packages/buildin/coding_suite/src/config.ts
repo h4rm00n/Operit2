@@ -14,7 +14,7 @@ export const DEFAULT_PROMPT = `你是运行在 Operit 中的编程 agent。根�
 
 完成代码和上述检查即完成任务，不需要穷尽所有可能故障。简洁说明改动和实际检查结果；检查无法执行时，明确未验证的部分，不将推测说成已经通过。`;
 
-export interface Binding { base: string; workspace: string | null; }
+export interface Binding { group?: string; base: string; workspace: string | null; }
 export interface MemoryJob { id: string; chatId: string; timestamp: number; variant: number; path: string; turns: { kind: string; content: string }[]; summary: string | null; error: string | null; }
 
 /** Opens the single main-runtime configuration; jobs remains for legacy queue preservation only. */

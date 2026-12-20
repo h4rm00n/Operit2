@@ -1329,6 +1329,9 @@ pub struct ChatCreationResultData {
 #[derive(Clone, Serialize, Deserialize)]
 /// Summarizes a workspace conversation's activity, token use, and current status.
 pub struct ChatInfo {
+    /// Native conversation folder
+    #[serde(rename = "group")]
+    pub group: JsNullable<String>,
     ///Chat ID
     #[serde(rename = "id")]
     pub id: String,
