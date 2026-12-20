@@ -352,6 +352,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   String? _chatFlowErrorMessage;
   StreamSubscription<String?>? _currentChatIdSubscription;
   StreamSubscription<ChatWindowUpdate>? _chatWindowSubscription;
+  StreamSubscription<List<core_proxy.ChatHistoryListItem>>?
+  _chatHistoryItemsSubscription;
   String? _requestedChatFlowChatId;
 
   /// Expires composer presentations on pending as well as committed selections.
@@ -381,6 +383,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   String? _currentWorkspacePath;
   String? _currentFileDirectory;
   List<core_proxy.Workspace> _workspaces = const <core_proxy.Workspace>[];
+  Map<String, core_proxy.ChatHistoryListItem> _chatHistoryItemsById =
+      const <String, core_proxy.ChatHistoryListItem>{};
   StreamSubscription<List<core_proxy.Workspace>>? _workspacesSubscription;
   String? _toastMessage;
   ChatUiMessage? _replyToMessage;
@@ -440,6 +444,23 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           _workspaces = List<core_proxy.Workspace>.unmodifiable(workspaces);
           _updateTopBarTitle();
         });
+    _chatHistoryItemsSubscription = _viewModel
+        .clients
+        .chatRuntimeHolderMain
+        .chatHistoryListItemsFlow()
+        .listen(
+          (histories) {
+            if (!mounted) return;
+            _chatHistoryItemsById = <String, core_proxy.ChatHistoryListItem>{
+              for (final history in histories) history.id: history,
+            };
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            debugPrint(
+              'Failed to watch chat context labels: $error\n$stackTrace',
+            );
+          },
+        );
     _chatUiCatalogSubscription = ToolPkgCatalogChangeBus.listen(
       _requestChatUiContextRefresh,
     );
@@ -516,6 +537,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     _fileSyncPreviewTimer?.cancel();
     _chatWindowSubscription?.cancel();
     _toastEventSubscription?.cancel();
+    _chatHistoryItemsSubscription?.cancel();
     _workspacesSubscription?.cancel();
     unawaited(_chatUiCatalogSubscription?.cancel());
     PluginHotReload.revision.removeListener(_requestChatUiContextRefresh);
@@ -1873,8 +1895,35 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     if (!mounted || message.trim().isEmpty) {
       return;
     }
-    _toastMessage = message;
-    _toastMessageNotifier.value = message;
+    final labeledMessage = _withChatContext(message);
+    _toastMessage = labeledMessage;
+    _toastMessageNotifier.value = labeledMessage;
+  }
+
+  /// Prefixes chat notices with the project, group, and conversation identity.
+  String _withChatContext(String message) {
+    final displayMessage =
+        chatCompactionMessage(context.l10n, message) ?? message;
+    final chatId = _currentChatId;
+    final history = chatId == null ? null : _chatHistoryItemsById[chatId];
+    final projectName = _nonEmptyLabel(history?.workspaceName) ??
+        _getBoundWorkspaceName() ??
+        context.l10n.uiDrawerContentWorkspaceLabel;
+    final groupName = _nonEmptyLabel(history?.group) ??
+        context.l10n.uiDrawerContentMatchesHistory;
+    final chatTitle = _nonEmptyLabel(history?.title) ??
+        _nonEmptyLabel(_currentChatTitle) ??
+        'New Chat';
+    final prefix = '$projectName/$groupName/$chatTitle';
+    if (displayMessage.startsWith('$prefix\n')) {
+      return displayMessage;
+    }
+    return '$prefix\n$displayMessage';
+  }
+
+  String? _nonEmptyLabel(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   /// Publishes a composer snapshot only while its requesting chat remains selected.
@@ -2234,8 +2283,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         if (!mounted || message == null || message.trim().isEmpty) {
           return;
         }
-        _toastMessage = message;
-        _toastMessageNotifier.value = message;
+        final labeledMessage = _withChatContext(message);
+        _toastMessage = labeledMessage;
+        _toastMessageNotifier.value = labeledMessage;
       },
       onError: (Object error, StackTrace stackTrace) {
         debugPrint('Failed to watch toast event: $error\n$stackTrace');
