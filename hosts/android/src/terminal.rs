@@ -140,7 +140,14 @@ impl AndroidPtySession {
             #[cfg(target_os = "android")]
             unsafe { libc::close(fd); }
         }
-        let terminated = terminateAndroidPtyProcess(&self.process);
+        let terminated = if self.exitCode.is_some()
+            && !matches!(&self.process, AndroidPtyProcess::Termux(_))
+        {
+            // Polling an owned Android child already cleared its session and reaped it.
+            Ok(())
+        } else {
+            terminateAndroidPtyProcess(&self.process)
+        };
         if let Some(close) = self.reader.take() { close(); }
         terminated
     }
@@ -1984,31 +1991,45 @@ fn terminateAndroidPtyProcess(process: &AndroidPtyProcess) -> HostResult<()> {
         AndroidPtyProcess::Local(pid, rootArguments) => {
             #[cfg(target_os = "android")]
             unsafe {
-                let mut status = 0;
-                // A reaped PID can already belong to an unrelated process.
                 let pid = *pid;
-                loop {
-                    match libc::waitpid(pid, &mut status, libc::WNOHANG) {
-                        0 => break,
-                        result if result == pid => return Ok(()),
-                        _ => {}
-                    }
-                    let error = std::io::Error::last_os_error();
-                    match error.raw_os_error() {
-                        Some(libc::EINTR) => continue,
-                        Some(libc::ECHILD) => return Ok(()),
-                        _ => return Err(error.into()),
-                    }
-                }
+                let mut status = 0;
+                let leaderExited = match waitAndroidPtyExit(pid) {
+                    Ok(exitCode) => exitCode.is_some(),
+                    Err(error) if error.raw_os_error() == Some(libc::ECHILD) => return Ok(()),
+                    Err(error) => return Err(error.into()),
+                };
                 if let Some((su, arguments)) = rootArguments.split_first() {
+                    let directKill = if leaderExited {
+                        String::new()
+                    } else {
+                        format!("; /system/bin/kill -KILL {pid} 2>/dev/null || true")
+                    };
+                    let command = format!(
+                        "sid={pid}; for pass in 1 2 3; do for stat in /proc/[0-9]*/stat; do line=$(/system/bin/cat \"$stat\" 2>/dev/null) || continue; rest=${{line##*) }}; set -- $rest; [ \"$4\" = \"$sid\" ] || continue; target=${{stat#/proc/}}; target=${{target%/stat}}; /system/bin/kill -KILL \"$target\" 2>/dev/null || true; done; /system/bin/sleep 0.01 2>/dev/null || true; done{directKill}"
+                    );
                     let result = std::process::Command::new(su).args(arguments)
-                        .arg("-c").arg(format!("/system/bin/kill -KILL {pid}")).output()?;
+                        .arg("-c").arg(command).output()?;
                     if !result.status.success() {
                         return Err(HostError::new(format!("Root terminal close failed: {}", String::from_utf8_lossy(&result.stderr).trim())));
                     }
-                } else if libc::kill(pid, libc::SIGKILL) < 0 {
-                    let error = std::io::Error::last_os_error();
-                    if error.raw_os_error() != Some(libc::ESRCH) { return Err(error.into()); }
+                } else {
+                    for _ in 0..3 {
+                        for childPid in androidSessionProcessIds(pid)? {
+                            if libc::kill(childPid, libc::SIGKILL) < 0 {
+                                let error = std::io::Error::last_os_error();
+                                if error.raw_os_error() != Some(libc::ESRCH) {
+                                    return Err(error.into());
+                                }
+                            }
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                    }
+                    if !leaderExited && libc::kill(pid, libc::SIGKILL) < 0 {
+                        let error = std::io::Error::last_os_error();
+                        if error.raw_os_error() != Some(libc::ESRCH) {
+                            return Err(error.into());
+                        }
+                    }
                 }
                 while libc::waitpid(pid, &mut status, 0) < 0 {
                     let error = std::io::Error::last_os_error();
@@ -2024,6 +2045,71 @@ fn terminateAndroidPtyProcess(process: &AndroidPtyProcess) -> HostResult<()> {
         }
     }
     Ok(())
+}
+
+/// Reads a child's exit status without releasing its PID before session cleanup.
+#[cfg(target_os = "android")]
+fn waitAndroidPtyExit(pid: AndroidPid) -> std::io::Result<Option<i32>> {
+    loop {
+        let mut info = unsafe { std::mem::zeroed::<libc::siginfo_t>() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result == 0 {
+            let exitedPid = unsafe { info.si_pid() };
+            if exitedPid == 0 {
+                return Ok(None);
+            }
+            let status = unsafe { info.si_status() };
+            return Ok(Some(match info.si_code {
+                libc::CLD_EXITED => status,
+                libc::CLD_KILLED | libc::CLD_DUMPED => 128 + status,
+                _ => -1,
+            }));
+        }
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(libc::EINTR) {
+            return Err(error);
+        }
+    }
+}
+
+/// Finds every process which inherited a terminal PTY's isolated session.
+#[cfg(target_os = "android")]
+fn androidSessionProcessIds(sessionId: AndroidPid) -> HostResult<Vec<AndroidPid>> {
+    let processes = std::fs::read_dir("/proc")?;
+    let mut matches = Vec::new();
+    for entry in processes.flatten() {
+        let Some(pid) = entry
+            .file_name()
+            .to_str()
+            .and_then(|value| value.parse::<AndroidPid>().ok())
+        else {
+            continue;
+        };
+        let Ok(stat) = std::fs::read_to_string(entry.path().join("stat")) else {
+            continue;
+        };
+        let Some(commandEnd) = stat.rfind(')') else {
+            continue;
+        };
+        let Some(processSession) = stat
+            .get(commandEnd + 1..)
+            .and_then(|fields| fields.split_whitespace().nth(3))
+            .and_then(|field| field.parse::<AndroidPid>().ok())
+        else {
+            continue;
+        };
+        if processSession == sessionId {
+            matches.push(pid);
+        }
+    }
+    Ok(matches)
 }
 
 /// Resizes the remote controlling PTY rather than assuming a local child.
@@ -2277,6 +2363,14 @@ fn forkPipeExecve(command: &AndroidPtyCommand) -> HostResult<(AndroidPid, RawFd,
                 );
                 libc::_exit(1);
             }
+            if libc::setsid() < 0 {
+                libc::write(
+                    stderrPipe[1],
+                    b"setsid failed\n".as_ptr().cast(),
+                    b"setsid failed\n".len(),
+                );
+                libc::_exit(1);
+            }
             for fd in stdoutPipe.iter().chain(stderrPipe.iter()) {
                 libc::close(*fd);
             }
@@ -2487,22 +2581,18 @@ fn pollPidExitCode(process: &mut AndroidPtyProcess) -> HostResult<Option<i32>> {
 
     #[cfg(target_os = "android")]
     {
-        let mut status: libc::c_int = 0;
-        let result = unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) };
-        if result == 0 {
-            return Ok(None);
+        match waitAndroidPtyExit(pid) {
+            Ok(None) => Ok(None),
+            Ok(Some(exitCode)) => {
+                // Keep the leader unreaped until every process in its session is gone.
+                terminateAndroidPtyProcess(process)?;
+                Ok(Some(exitCode))
+            }
+            Err(error) => {
+                androidLogError(&format!("waitid failed pid={pid}: {error}"));
+                Err(HostError::new("waitid failed for Android PTY"))
+            }
         }
-        if result < 0 {
-            androidLogError(&format!("waitpid failed pid={pid}"));
-            return Err(HostError::new("waitpid failed for Android PTY"));
-        }
-        if libc::WIFEXITED(status) {
-            return Ok(Some(libc::WEXITSTATUS(status)));
-        }
-        if libc::WIFSIGNALED(status) {
-            return Ok(Some(128 + libc::WTERMSIG(status)));
-        }
-        Ok(Some(-1))
     }
 }
 
