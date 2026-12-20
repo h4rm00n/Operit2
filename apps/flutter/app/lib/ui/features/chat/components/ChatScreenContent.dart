@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:operit_ui/operit_ui.dart' show ThemePreferenceDefaults;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/host/AppToastController.dart';
@@ -559,6 +560,7 @@ class ChatScreenContent extends StatelessWidget {
       hasCustomBackground:
           backgroundUri != null && backgroundUri!.trim().isNotEmpty,
       bottomContentInset: bottomContentInset,
+      isKeyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
     );
   }
 
@@ -762,7 +764,7 @@ class ChatScreenContent extends StatelessWidget {
   }
 }
 
-/// Moves only chat controls with the IME while the transcript keeps its viewport.
+/// Reserve keyboard space below the composer while the transcript resizes above it.
 class _ChatKeyboardLift extends StatelessWidget {
   const _ChatKeyboardLift({required this.child});
 
@@ -779,17 +781,88 @@ class _ChatKeyboardLift extends StatelessWidget {
         : prefs.inputStyle == ThemePreferenceDefaults.INPUT_STYLE_AGENT
             ? scheme.surfaceContainer
             : scheme.surface;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Transform.translate(offset: Offset(0, -keyboardInset), child: child),
-        if (keyboardInset > 0)
-          Positioned(
-            bottom: 0, left: 0, right: 0, height: keyboardInset,
-            child: ColoredBox(color: Color.alphaBlend(color, scheme.surface)),
-          ),
-      ],
+    return _ComposerSurface(
+      inset: keyboardInset,
+      fill: Color.alphaBlend(color, scheme.surface),
+      child: SizedBox(width: double.infinity, child: child),
     );
+  }
+}
+
+class _ComposerSurface extends SingleChildRenderObjectWidget {
+  const _ComposerSurface({
+    required this.inset,
+    required this.fill,
+    required super.child,
+  });
+
+  final double inset;
+  final Color fill;
+
+  @override
+  _RenderComposerSurface createRenderObject(BuildContext context) =>
+      _RenderComposerSurface(inset, fill);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderComposerSurface renderObject) {
+    renderObject.update(inset, fill);
+  }
+}
+
+class _RenderComposerSurface extends RenderProxyBox {
+  _RenderComposerSurface(this._inset, this._fill);
+
+  double _inset;
+  Color _fill;
+
+  void update(double inset, Color fill) {
+    if (_inset == inset && _fill == fill) return;
+    _inset = inset;
+    _fill = fill;
+    markNeedsLayout();
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void performLayout() {
+    var childConstraints = constraints.loosen();
+    if (constraints.maxHeight.isFinite) {
+      final maxChildHeight = constraints.maxHeight - _inset;
+      childConstraints = childConstraints.copyWith(
+        maxHeight: maxChildHeight < 0 ? 0 : maxChildHeight,
+      );
+    }
+    child!.layout(childConstraints, parentUsesSize: true);
+    size = constraints.constrain(
+      Size(child!.size.width, child!.size.height + _inset),
+    );
+  }
+
+  @override
+  Rect get paintBounds => Offset.zero & size;
+
+  @override
+  Rect get semanticBounds => Offset.zero & child!.size;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_inset > 0) {
+      context.canvas.drawRect(
+        Rect.fromLTWH(offset.dx, offset.dy + size.height - _inset, size.width, _inset),
+        Paint()..color = _fill,
+      );
+    }
+    super.paint(context, offset);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!paintBounds.contains(position)) return false;
+    // The composer occupies this layout slot and also claims its keyboard gap.
+    child!.hitTest(result, position: position);
+    result.add(BoxHitTestEntry(this, position));
+    return true;
   }
 }
 

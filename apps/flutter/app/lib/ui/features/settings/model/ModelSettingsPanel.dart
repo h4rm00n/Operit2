@@ -88,8 +88,52 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
           for (final s in state.snapshots) s.providerId: s,
         };
       });
+      await _refreshSignedInCodexQuotas();
     } on CoreLinkError {
       // Surface stays usable even if quota state fails to load.
+    }
+  }
+
+  /// Codex has no API key to query manually; refresh its subscription windows
+  /// from the shared ChatGPT OAuth session so model cards can show 5h and 7d.
+  Future<void> _refreshSignedInCodexQuotas() async {
+    try {
+      final providers = await clients.preferencesModelConfigManager
+          .getProviderProfiles();
+      final codexProviders = providers
+          .where((provider) => provider.providerTypeId == 'OPENAI_CODEX')
+          .toList();
+      if (codexProviders.isEmpty) return;
+      final session = await clients.servicesCodexOAuthService.sessionStatus();
+      if (!mounted || !session.signedIn) return;
+
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      for (final provider in codexProviders) {
+        final cached = _quotaSnapshots[provider.id];
+        if (cached != null &&
+            cached.status == core_proxy.QuotaProbeStatus.ok &&
+            nowMs - cached.asOfMs < const Duration(minutes: 5).inMilliseconds) {
+          continue;
+        }
+        try {
+          final snapshot = await clients.servicesProviderQuotaService
+              .refreshProviderQuota(
+                providerId: provider.id,
+                targetNodeId: null,
+              );
+          if (!mounted) return;
+          setState(() {
+            _quotaSnapshots = <String, core_proxy.ProviderQuotaSnapshot>{
+              ..._quotaSnapshots,
+              provider.id: snapshot,
+            };
+          });
+        } on CoreLinkError {
+          // The provider card remains usable when the Codex usage endpoint is unavailable.
+        }
+      }
+    } on CoreLinkError {
+      // OAuth state and provider quota are optional decorations in this screen.
     }
   }
 
@@ -941,6 +985,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   core_proxy.CodexSessionStatus? _codexStatus;
   core_proxy.ProviderQuotaSnapshot? _quotaSnapshot;
   bool _quotaProbing = false;
+  bool _codexAutoQuotaProbeStarted = false;
   bool _probeConfigDirty = false;
   core_proxy.ProviderBalanceProtocol _balanceProtocol =
       core_proxy.ProviderBalanceProtocol.auto;
@@ -1223,6 +1268,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
     _keyPool = <core_proxy.ApiKeyInfo>[];
     _quotaSnapshot = null;
     _balanceProtocol = core_proxy.ProviderBalanceProtocol.auto;
+    _codexAutoQuotaProbeStarted = false;
     _probeConfigDirty = false;
     _customHeadersController.text = '{}';
   }
@@ -1317,6 +1363,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
           _probeConfigDirty = false;
         }
       });
+      unawaited(_maybeProbeCodexQuota());
     } on CoreLinkError {
       // Balance readout stays optional when quota service is unreachable.
     }
@@ -1456,6 +1503,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       setState(() {
         _codexStatus = status;
       });
+      unawaited(_maybeProbeCodexQuota());
     } catch (_) {
       if (!mounted) {
         return;
@@ -1464,6 +1512,25 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         _codexStatus = null;
       });
     }
+  }
+
+  Future<void> _maybeProbeCodexQuota() async {
+    if (!_isCodexProvider ||
+        _codexStatus?.signedIn != true ||
+        _codexAutoQuotaProbeStarted ||
+        _quotaProbing ||
+        _balanceProtocol == core_proxy.ProviderBalanceProtocol.unsupported) {
+      return;
+    }
+    _codexAutoQuotaProbeStarted = true;
+    final cached = _quotaSnapshot;
+    if (cached != null &&
+        cached.status == core_proxy.QuotaProbeStatus.ok &&
+        DateTime.now().millisecondsSinceEpoch - cached.asOfMs <
+            const Duration(minutes: 5).inMilliseconds) {
+      return;
+    }
+    await _probeBalance();
   }
 
   Future<void> _openCodexLogin() async {

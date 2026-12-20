@@ -37,7 +37,7 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
     const [chatSidebar] = ctx.useState<{ currentChatId?: string }>("chatSidebar", {});
     const [routeChatId] = ctx.useState<string>("chatId", "");
     const activeChat = chatSidebar.currentChatId || routeChatId;
-    type Scope = { owner: string; label: string; current: boolean };
+    type Scope = { owner: string; label: string; projectLabel: string; groupLabel: string; chatNames: string[]; chatCount: number; current: boolean };
     const [scopes, setScopes] = ctx.useState<Scope[]>("memory-scopes", []);
     const [chatId, choose] = ctx.useState("memory-owner", "");
     const [revision, refresh] = ctx.useState("memory-revision", 0);
@@ -233,8 +233,23 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
         }
     } else {
         children.push(UI.Text({ text: `${page?.total ?? 0} 条记忆`, style: "bodySmall", color: colors.onSurfaceVariant }));
+        for (const folder of page?.categories ?? []) {
+            const childName = category === null ? folder.name : folder.name.slice(category.length + 1);
+            children.push(UI.InkWell({
+                key: "memory-folder:" + folder.name,
+                shape: { cornerRadius: 10 },
+                onClick: () => setCategory(folder.name),
+            }, section([
+                UI.Row({ fillMaxWidth: true, spacing: 10, verticalAlignment: "center" }, [
+                    UI.Icon({ name: "folder_outlined", size: 20, tint: colors.primary }),
+                    UI.Text({ text: childName, style: "titleSmall", color: colors.onSurface, weight: 1 }),
+                    UI.Text({ text: String(folder.count), style: "labelMedium", color: colors.onSurfaceVariant }),
+                    UI.Icon({ name: "chevron_right_rounded", size: 17, tint: colors.onSurfaceVariant }),
+                ]),
+            ])));
+        }
         if (page?.items.length === 0 && !loading) {
-            children.push(section([UI.Text({ text: "这个目录下没有记忆条目。", style: "bodyMedium", color: colors.onSurfaceVariant })]));
+            if (page.categories.length === 0) children.push(section([UI.Text({ text: "这个目录下没有记忆条目。", style: "bodyMedium", color: colors.onSurfaceVariant })]));
         }
         for (const item of page?.items ?? []) children.push(recordRow(item));
         if (page?.nextOffset !== null && page !== null) {
@@ -253,9 +268,18 @@ export default function MemoryBrowser(ctx: ComposeDslContext): ComposeNode {
     header.push(UI.Text({ text: selectedId !== null ? (details?.title ?? "记忆详情") : (category ?? "项目与分组记忆"), style: "titleMedium", color: colors.onSurface }));
     if (!selectedId && !category) {
         const button = (text: string, onClick: () => void) => UI.OutlinedButton({ onClick }, UI.Text({ text, inheritStyle: true }));
-        for (const scope of scopes) header.push(button((scope.owner === chatId ? "✓ " : "") + scope.label, () => {
-            choose(scope.owner); confirm(""); notify("");
-        }));
+        for (const scope of scopes) header.push(UI.InkWell({
+            key: "memory-scope:" + scope.owner,
+            shape: { cornerRadius: 12 },
+            onClick: () => { choose(scope.owner); confirm(""); notify(""); },
+        }, section([
+            UI.Row({ fillMaxWidth: true, spacing: 8, verticalAlignment: "center" }, [
+                UI.Icon({ name: scope.owner === chatId ? "check_circle" : "folder_outlined", size: 19, tint: colors.primary }),
+                UI.Text({ text: scope.label, style: "titleSmall", color: colors.onSurface, weight: 1, maxLines: 2, overflow: "ellipsis" }),
+            ]),
+            UI.Text({ text: scope.owner.startsWith("group:") ? `项目 · ${scope.projectLabel}` : scope.groupLabel, style: "bodySmall", color: colors.onSurfaceVariant, maxLines: 2, overflow: "ellipsis" }),
+            UI.Text({ text: scope.chatCount ? `对话 · ${scope.chatNames.join("、")}${scope.chatCount > scope.chatNames.length ? ` 等 ${scope.chatCount} 个对话` : ""}` : "对话 · 暂无关联对话", style: "bodySmall", color: colors.onSurfaceVariant, maxLines: 2, overflow: "ellipsis" }),
+        ])));
         if (chatId) {
             header.push(button("另存为 JSON", () => void transfer("export")),
                 button("导入新增（跳过同名）", () => void transfer("append")),

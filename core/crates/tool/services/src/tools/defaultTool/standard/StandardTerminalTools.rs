@@ -55,19 +55,19 @@ impl StandardTerminalTools {
         if requestedType.is_some() && requestedProfile.is_some() {
             return Err(HostError::new("Specify profileId or terminalType, not both"));
         }
-        if let Some(kind) = requestedType {
-            let info = host.terminalInfo()?;
-            let entry = info.types.into_iter().find(|entry| entry.terminalType == kind)
-                .ok_or_else(|| HostError::new("Terminal interpreter is not registered"))?;
-            if !entry.available { return Err(HostError::new("Terminal interpreter is unavailable")); }
-            Ok((entry.terminal, kind.to_string(), name.to_string()))
+        let settings = host.terminalProfileSettings()?;
+        let id = requestedProfile.unwrap_or(&settings.defaultProfileId);
+        let profile = if let Some(kind) = requestedType {
+            // A host capability is not necessarily a configured terminal.
+            settings.profiles.iter()
+                .filter(|profile| profile.terminalType == kind)
+                .min_by_key(|profile| profile.id != settings.defaultProfileId)
+                .ok_or_else(|| HostError::new("Terminal interpreter is not configured"))?
         } else {
-            let settings = host.terminalProfileSettings()?;
-            let id = requestedProfile.unwrap_or(&settings.defaultProfileId);
-            let profile = settings.profiles.into_iter().find(|profile| profile.id == id)
-                .ok_or_else(|| HostError::new(format!("Terminal profile is not registered: {id}")))?;
-            Ok((format!("profile:{}", profile.id), profile.terminalType, format!("{name}_profile_{}", profile.id)))
-        }
+            settings.profiles.iter().find(|profile| profile.id == id)
+                .ok_or_else(|| HostError::new(format!("Terminal profile is not registered: {id}")))?
+        };
+        Ok((format!("profile:{}", profile.id), profile.terminalType.clone(), format!("{name}_profile_{}", profile.id)))
     }
 
     /// Resolves aliases and IDs against the same snapshot for both the requested path and every root.
@@ -258,6 +258,13 @@ impl StandardTerminalTools {
                     terminal: terminalImplementation(&profile.terminal)?, terminalType: terminalType(&profile.terminalType)?,
                 })
             }).collect::<HostResult<Vec<_>>>()?;
+            // Keep legacy type listings consistent with the user-managed profiles.
+            result.types = result.profiles.iter().map(|profile| TerminalTypeInfoData {
+                terminal: profile.terminal.clone(),
+                terminalType: profile.terminalType.clone(),
+                available: profile.available,
+                description: profile.name.clone(),
+            }).collect();
             Ok(result)
         }) {
             Ok(data) => toolSuccessData(tool, ToolResultData::TerminalInfoResultData(data)),
