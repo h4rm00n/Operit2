@@ -59,6 +59,18 @@ if [[ -x "$FLUTTER_SDK/bin/flutter" ]]; then
 fi
 export PATH
 
+# Flutter's SDK locator needs an environment variable before Gradle starts.
+ANDROID_SDK_DIR="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+if [[ -z "$ANDROID_SDK_DIR" && -f "$FLUTTER_APP_DIR/android/local.properties" ]]; then
+  ANDROID_SDK_DIR="$(awk -F= '$1 == "sdk.dir" { print substr($0, index($0, "=") + 1); exit }' \
+    "$FLUTTER_APP_DIR/android/local.properties")"
+fi
+if [[ -n "$ANDROID_SDK_DIR" && -d "$ANDROID_SDK_DIR" ]]; then
+  ANDROID_HOME="${ANDROID_HOME:-$ANDROID_SDK_DIR}"
+  ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_SDK_DIR}"
+  export ANDROID_HOME ANDROID_SDK_ROOT
+fi
+
 # Flutter and Dart need a writable config directory on managed cloud machines.
 if [[ -z "${XDG_CONFIG_HOME:-}" || ! -w "$XDG_CONFIG_HOME" ]]; then
   XDG_CONFIG_HOME="$REPO_ROOT/tools/release/work/build-config"
