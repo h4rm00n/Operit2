@@ -4074,14 +4074,14 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
   _FontSourceKind _fontSource(
     String fontType, {
     String? systemFontName,
-    bool includeSystemDefault = false,
+    String? systemDefaultName,
   }) {
     return switch (fontType) {
       UserPreferencesManager.FONT_TYPE_DEVICE => _FontSourceKind.device,
       UserPreferencesManager.FONT_TYPE_FILE => _FontSourceKind.file,
       _
-          when includeSystemDefault &&
-              systemFontName == UserPreferencesManager.SYSTEM_FONT_SANS_SERIF =>
+          when systemDefaultName != null &&
+              systemFontName == systemDefaultName =>
         _FontSourceKind.systemDefault,
       _ => _FontSourceKind.system,
     };
@@ -4168,7 +4168,7 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
     final source = _fontSource(
       fontType,
       systemFontName: systemFontName,
-      includeSystemDefault: true,
+      systemDefaultName: UserPreferencesManager.SYSTEM_FONT_SANS_SERIF,
     );
     final hasFile =
         fontType == UserPreferencesManager.FONT_TYPE_FILE &&
@@ -4327,6 +4327,10 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
       }
     }
     if (isCode) {
+      if (fontType == UserPreferencesManager.FONT_TYPE_SYSTEM &&
+          systemFontName == UserPreferencesManager.SYSTEM_FONT_MONOSPACE) {
+        return 'monospace';
+      }
       return 'Cascadia Mono';
     }
     return switch (systemFontName) {
@@ -4345,9 +4349,13 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
     final normalSource = _fontSource(
       snapshot.fontType,
       systemFontName: snapshot.systemFontName,
-      includeSystemDefault: true,
+      systemDefaultName: UserPreferencesManager.SYSTEM_FONT_SANS_SERIF,
     );
-    final codeSource = _fontSource(snapshot.codeFontType);
+    final codeSource = _fontSource(
+      snapshot.codeFontType,
+      systemFontName: snapshot.codeFontSystemName,
+      systemDefaultName: UserPreferencesManager.SYSTEM_FONT_MONOSPACE,
+    );
     final hasCustomFont =
         snapshot.fontType == UserPreferencesManager.FONT_TYPE_FILE &&
         snapshot.customFontPath != null &&
@@ -4402,6 +4410,8 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
 
     final codeSummary = codeSource == _FontSourceKind.system
         ? l10n.settingsAppearanceCodeFontBuiltin
+        : codeSource == _FontSourceKind.systemDefault
+        ? l10n.settingsAppearanceFontSystemDefault
         : hasCodeDeviceFont
         ? snapshot.codeFontSystemName!
         : _codeFontLabel(
@@ -4546,11 +4556,21 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
             SatinSegmentedControl<_FontSourceKind>(
               value: codeSource,
               onChanged: (next) {
-                if (next == _FontSourceKind.system) {
+                if (next == _FontSourceKind.systemDefault) {
                   unawaited(
                     themeController.saveThemeSettings(
                       codeFontType: UserPreferencesManager.FONT_TYPE_SYSTEM,
-                      codeFontSystemName: null,
+                      codeFontSystemName:
+                          UserPreferencesManager.SYSTEM_FONT_MONOSPACE,
+                      codeFontPath: '',
+                    ),
+                  );
+                } else if (next == _FontSourceKind.system) {
+                  unawaited(
+                    themeController.saveThemeSettings(
+                      codeFontType: UserPreferencesManager.FONT_TYPE_SYSTEM,
+                      codeFontSystemName:
+                          UserPreferencesManager.SYSTEM_FONT_DEFAULT,
                       codeFontPath: '',
                     ),
                   );
@@ -4565,6 +4585,11 @@ class _FontSlotSectionState extends State<_FontSlotSection> {
                   value: _FontSourceKind.system,
                   icon: null,
                   label: l10n.settingsAppearanceCodeFontBuiltin,
+                ),
+                (
+                  value: _FontSourceKind.systemDefault,
+                  icon: null,
+                  label: l10n.settingsAppearanceFontSystemDefault,
                 ),
                 (
                   value: _FontSourceKind.device,
