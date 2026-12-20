@@ -99,7 +99,7 @@ if [[ -z "${XDG_CONFIG_HOME:-}" || ! -w "$XDG_CONFIG_HOME" ]]; then
   export XDG_CONFIG_HOME
 fi
 mkdir -p "$XDG_CONFIG_HOME"
-export DART_SUPPRESS_ANALYTICS="${DART_SUPPRESS_ANALYTICS:-1}"
+export FLUTTER_SUPPRESS_ANALYTICS=true
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "Rust/Cargo is required. Put cargo on PATH or set OPERIT_BUILD_TOOL_ROOT." >&2
