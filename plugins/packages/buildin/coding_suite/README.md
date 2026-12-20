@@ -14,8 +14,10 @@ Stored role data and requested enable settings are preserved. Disabling Coding
 Suite removes this exclusion; it does not enable previously disabled plugins.
 
 Open **Coding Suite** in the toolbox or plugin sidebar to edit its plain prompt
-and enable/disable project memory. The prompt is independent of character-card
-fields.
+and enable/disable project memory. Open the **Memory** tab in a conversation's
+chat sidebar to browse that conversation's workspace memory by directory and
+open each entry. Conversations bound to the same workspace share these records.
+The prompt is independent of character-card fields.
 
 The editable default prompt introduces the Operit agent and guides it to inspect
 existing code, solve the task's root cause, and preserve user edits. Implementation

@@ -407,6 +407,41 @@ export async function searchMemory(request: { chatId: string; query?: unknown; l
     };
 }
 
+/** Lists a conversation's trusted workspace memory without triggering the legacy import. */
+export async function browseMemory(request: {
+    chatId: string; category?: unknown; includeArchived?: unknown; limit?: unknown; offset?: unknown;
+}) {
+    const project = await currentProject(request.chatId);
+    const category = request.category === undefined || request.category === null || request.category === ""
+        ? null : text(request.category, "category", 80);
+    const includeArchived = request.includeArchived === undefined ? false : request.includeArchived;
+    const limit = request.limit === undefined ? 50 : request.limit;
+    const offset = request.offset === undefined ? 0 : request.offset;
+    if (typeof includeArchived !== "boolean") throw new Error("include_archived must be a boolean");
+    if (typeof limit !== "number" || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("limit must be an integer from 1 to 100");
+    if (typeof offset !== "number" || !Number.isSafeInteger(offset) || offset < 0) throw new Error("offset must be a nonnegative integer");
+
+    const { index } = await readIndex(project.ownerKey);
+    const visible = index.items.filter(item => includeArchived || item.status === "active");
+    const sort = (left: MemoryIndexItem, right: MemoryIndexItem): number =>
+        Number(right.pinned) - Number(left.pinned) || right.importance - left.importance || right.updatedAt - left.updatedAt;
+    const categories = [...new Set(visible.map(item => item.category))].sort().map(name => ({
+        name,
+        count: visible.filter(item => item.category === name).length,
+    }));
+    const matches = (category === null ? visible : visible.filter(item => item.category === category)).slice().sort(sort);
+    const items = matches.slice(offset, offset + limit);
+    const { migration } = await readLegacyMigration(project.ownerKey);
+    return {
+        categories,
+        items,
+        total: matches.length,
+        offset,
+        nextOffset: offset + items.length < matches.length ? offset + items.length : null,
+        legacyState: migration?.state ?? "not_checked",
+    };
+}
+
 /** Reads a complete record only when the current model explicitly requests its ID. */
 export async function readMemory(request: { chatId: string; id?: unknown }) {
     const project = await currentProject(request.chatId);
