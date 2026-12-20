@@ -82,6 +82,16 @@ if [[ -n "$ANDROID_SDK_DIR" && -d "$ANDROID_SDK_DIR" ]]; then
   export ANDROID_HOME ANDROID_SDK_ROOT
 fi
 
+# Use the workspace's LLVM 21 runtime for bindgen when the system has no libclang.
+if [[ -z "${LIBCLANG_PATH:-}" && -n "$OPERIT_BUILD_TOOL_ROOT" ]]; then
+  WORKSPACE_LLVM_LIB="$OPERIT_BUILD_TOOL_ROOT/llvm21/usr/lib/x86_64-linux-gnu"
+  if [[ -f "$WORKSPACE_LLVM_LIB/libclang-21.so.21" ]]; then
+    LIBCLANG_PATH="$WORKSPACE_LLVM_LIB"
+    LD_LIBRARY_PATH="$WORKSPACE_LLVM_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    export LIBCLANG_PATH LD_LIBRARY_PATH
+  fi
+fi
+
 # Flutter and Dart need a writable config directory on managed cloud machines.
 if [[ -z "${XDG_CONFIG_HOME:-}" || ! -w "$XDG_CONFIG_HOME" ]]; then
   XDG_CONFIG_HOME="$REPO_ROOT/tools/release/work/build-config"
