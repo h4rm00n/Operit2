@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "$SCRIPT_DIR/../.." && pwd)"
+FLUTTER_APP_DIR="$REPO_ROOT/apps/flutter/app"
+
+# Allow an explicit local tool root, and recognize the prepared Codex Cloud root.
+OPERIT_BUILD_TOOL_ROOT="${OPERIT_BUILD_TOOL_ROOT:-}"
+if [[ -z "$OPERIT_BUILD_TOOL_ROOT" && -d /workspace/apkhome ]]; then
+  OPERIT_BUILD_TOOL_ROOT=/workspace/apkhome
+fi
+
+if [[ -n "$OPERIT_BUILD_TOOL_ROOT" ]]; then
+  if [[ -n "${OPERIT_BUILD_CARGO_HOME:-}" ]]; then
+    CARGO_HOME="$OPERIT_BUILD_CARGO_HOME"
+    export CARGO_HOME
+  elif [[ -z "${CARGO_HOME:-}" && -x "$OPERIT_BUILD_TOOL_ROOT/operit-cargo/bin/cargo" ]]; then
+    CARGO_HOME="$OPERIT_BUILD_TOOL_ROOT/operit-cargo"
+    export CARGO_HOME
+  fi
+  if [[ -n "${CARGO_HOME:-}" && -x "$CARGO_HOME/bin/cargo" ]]; then
+    PATH="$CARGO_HOME/bin:$PATH"
+  fi
+  if [[ -n "${OPERIT_BUILD_RUSTUP_HOME:-}" ]]; then
+    RUSTUP_HOME="$OPERIT_BUILD_RUSTUP_HOME"
+    export RUSTUP_HOME
+  elif [[ -z "${RUSTUP_HOME:-}" && -x "$OPERIT_BUILD_TOOL_ROOT/operit-rustup/bin/rustup" ]]; then
+    RUSTUP_HOME="${OPERIT_BUILD_RUSTUP_HOME:-$OPERIT_BUILD_TOOL_ROOT/operit-rustup}"
+    export RUSTUP_HOME
+  fi
+  if [[ -x "$OPERIT_BUILD_TOOL_ROOT/.pub-cache/bin/fvm" ]]; then
+    PATH="$OPERIT_BUILD_TOOL_ROOT/.pub-cache/bin:$PATH"
+  fi
+  if [[ -n "${OPERIT_BUILD_PUB_CACHE:-}" ]]; then
+    PUB_CACHE="$OPERIT_BUILD_PUB_CACHE"
+    export PUB_CACHE
+  elif [[ -z "${PUB_CACHE:-}" && -d "$OPERIT_BUILD_TOOL_ROOT/.pub-cache" ]]; then
+    PUB_CACHE="$OPERIT_BUILD_TOOL_ROOT/.pub-cache"
+    export PUB_CACHE
+  fi
+  if [[ -n "${OPERIT_BUILD_GRADLE_HOME:-}" ]]; then
+    GRADLE_USER_HOME="$OPERIT_BUILD_GRADLE_HOME"
+    export GRADLE_USER_HOME
+  elif [[ -z "${GRADLE_USER_HOME:-}" && -d "$OPERIT_BUILD_TOOL_ROOT/.gradle" ]]; then
+    GRADLE_USER_HOME="$OPERIT_BUILD_TOOL_ROOT/.gradle"
+    export GRADLE_USER_HOME
+  fi
+fi
+
+# Use the FVM cache that contains this checkout's already selected SDK.
+FLUTTER_SDK="$(readlink -f "$FLUTTER_APP_DIR/.fvm/flutter_sdk" 2>/dev/null || true)"
+if [[ -x "$FLUTTER_SDK/bin/flutter" ]]; then
+  PATH="$FLUTTER_SDK/bin:$PATH"
+  if [[ -z "${FVM_CACHE_PATH:-}" ]]; then
+    FVM_CACHE_PATH="$(dirname "$(dirname "$FLUTTER_SDK")")"
+    export FVM_CACHE_PATH
+  fi
+fi
+export PATH
+
+# Flutter and Dart need a writable config directory on managed cloud machines.
+if [[ -z "${XDG_CONFIG_HOME:-}" || ! -w "$XDG_CONFIG_HOME" ]]; then
+  XDG_CONFIG_HOME="$REPO_ROOT/tools/release/work/build-config"
+  export XDG_CONFIG_HOME
+fi
+mkdir -p "$XDG_CONFIG_HOME"
+export DART_SUPPRESS_ANALYTICS="${DART_SUPPRESS_ANALYTICS:-1}"
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo "Rust/Cargo is required. Put cargo on PATH or set OPERIT_BUILD_TOOL_ROOT." >&2
+  exit 1
+fi
+if ! command -v fvm >/dev/null 2>&1; then
+  echo "FVM is required. Put fvm on PATH or set OPERIT_BUILD_TOOL_ROOT." >&2
+  exit 1
+fi
+
+exec python3 "$REPO_ROOT/tools/build_scripts/build_flutter_android.py" \
+  --enforce-lockfile "$@"
