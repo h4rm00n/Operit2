@@ -14,6 +14,8 @@ import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
 import '../../../../../packages/utils/MCPCommandRunner.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Opens a quick dialog showing only currently enabled MCP servers.
 Future<void> showEnabledMcpServersDialog({
   required BuildContext context,
@@ -174,7 +176,7 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
             if (snapshot.connectionState != ConnectionState.done) {
               return const SizedBox(
                 height: 120,
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: M3LoadingIndicator()),
               );
             }
             final items = snapshot.requireData;
@@ -262,9 +264,7 @@ class _EnabledMcpServersDialogState extends State<_EnabledMcpServersDialog> {
                               ? const SizedBox(
                                   width: 20,
                                   height: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
+                                  child: M3LoadingIndicator(strokeWidth: 2),
                                 )
                               : Switch(
                                   value: enabled,

@@ -12,6 +12,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../style/MessageHeaderMetadata.dart';
 import 'TopBarCapsuleModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Displays context window usage using either Scheme A's segmented capsule bar
 /// or Scheme B's radial telemetry arc, with a manual compaction trigger.
 class ContextUsagePanel extends StatefulWidget {
@@ -143,7 +145,7 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
                   SizedBox(
                     width: 15,
                     height: 15,
-                    child: CircularProgressIndicator(
+                    child: M3LoadingIndicator(
                       strokeWidth: 1.5,
                       color: colors.onSurfaceVariant,
                     ),

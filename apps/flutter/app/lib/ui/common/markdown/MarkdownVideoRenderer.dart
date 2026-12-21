@@ -13,6 +13,8 @@ import 'MarkdownAudioRenderer.dart';
 import 'MarkdownImageRenderer.dart';
 import 'MarkdownLink.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 const Set<String> _markdownVideoExtensions = <String>{
   'mp4',
   'webm',
@@ -233,9 +235,7 @@ class _MarkdownVideoRendererState extends State<MarkdownVideoRenderer> {
                             if (!ready) {
                               return const AspectRatio(
                                 aspectRatio: 16 / 9,
-                                child: Center(
-                                  child: CircularProgressIndicator(),
-                                ),
+                                child: Center(child: M3LoadingIndicator()),
                               );
                             }
                             return Stack(

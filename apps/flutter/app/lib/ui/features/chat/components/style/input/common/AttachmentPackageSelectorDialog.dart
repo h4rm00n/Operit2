@@ -6,6 +6,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import 'MentionPackageOptions.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Opens the shared attachment selector listing only enabled packages, skills, and MCP servers.
 Future<String?> showAttachmentPackageSelectorDialog({
   required BuildContext context,
@@ -73,7 +75,7 @@ class _AttachmentPackageSelectorDialogState
             if (snapshot.connectionState != ConnectionState.done) {
               return const SizedBox(
                 height: 120,
-                child: Center(child: CircularProgressIndicator()),
+                child: Center(child: M3LoadingIndicator()),
               );
             }
             final options = snapshot.requireData;

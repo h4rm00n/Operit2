@@ -14,6 +14,8 @@ import '../../../theme/OperitTheme.dart';
 import '../../settings/components/SettingsControlStyles.dart';
 import 'ExtensionMotion.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Label and icon shared by catalog kinds and marketplace entry types.
 class StoreKind {
   const StoreKind._({required this.id, required this.icon});
@@ -325,7 +327,7 @@ class StoreGetButton extends StatelessWidget {
       content = SizedBox.square(
         key: const ValueKey<String>('busy'),
         dimension: glyphSize,
-        child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
+        child: M3LoadingIndicator(strokeWidth: 2, color: foreground),
       );
     } else if (done) {
       content = Row(

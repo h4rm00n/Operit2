@@ -13,6 +13,8 @@ import 'UsageBentoComponents.dart';
 import 'UsageFormatters.dart';
 import 'UsagePricing.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 enum QuotaCategoryFilter { all, balance, subscription, localCompute, budgets }
 
 class UsageQuotaCenterSection extends StatefulWidget {
@@ -246,8 +248,7 @@ class _UsageQuotaCenterSectionState extends State<UsageQuotaCenterSection> {
   bool _isBalanceQueryDisabled(
     core.ProviderQuotaSnapshot snapshot,
     core.ProviderQuotaProbeConfig? config,
-  ) =>
-      config?.protocol == core.ProviderBalanceProtocol.unsupported;
+  ) => config?.protocol == core.ProviderBalanceProtocol.unsupported;
 
   @override
   Widget build(BuildContext context) {
@@ -487,7 +488,7 @@ class _UsageQuotaCenterSectionState extends State<UsageQuotaCenterSection> {
                       ? const SizedBox(
                           width: 13,
                           height: 13,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: M3LoadingIndicator(strokeWidth: 2),
                         )
                       : const Icon(Icons.event_available_outlined, size: 15),
                   label: Text(l10n.settingsQuotaCheckinAll),
@@ -513,7 +514,7 @@ class _UsageQuotaCenterSectionState extends State<UsageQuotaCenterSection> {
                     ? const SizedBox(
                         width: 13,
                         height: 13,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: M3LoadingIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.refresh, size: 15),
                 label: Text(l10n.settingsQuotaProbeAll),

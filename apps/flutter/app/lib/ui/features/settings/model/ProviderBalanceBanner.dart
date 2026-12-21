@@ -9,6 +9,8 @@ import '../data/UsageBentoComponents.dart';
 import '../data/UsageFormatters.dart';
 import 'ProviderBillingEditor.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Built-in compatible generic provider IDs commonly used for Sub2API / New-API relays.
 const Set<String> relayCompatibleProviderTypeIds = <String>{
   'OPENAI_GENERIC',
@@ -19,7 +21,9 @@ const Set<String> relayCompatibleProviderTypeIds = <String>{
 
 /// Returns whether inline balance display & protocol configuration is relevant for [providerTypeId].
 bool isRelayCompatibleProviderType(String providerTypeId) =>
-    relayCompatibleProviderTypeIds.contains(providerTypeId.trim().toUpperCase());
+    relayCompatibleProviderTypeIds.contains(
+      providerTypeId.trim().toUpperCase(),
+    );
 
 /// Human-readable display label for a [core.ProviderBalanceProtocol].
 String providerBalanceProtocolLabel(
@@ -242,16 +246,13 @@ class ProviderBalancePill extends StatelessWidget {
             SizedBox(
               width: 10,
               height: 10,
-              child: CircularProgressIndicator(strokeWidth: 1.5, color: tint),
+              child: M3LoadingIndicator(strokeWidth: 1.5, color: tint),
             )
           else
             Container(
               width: 5.5,
               height: 5.5,
-              decoration: BoxDecoration(
-                color: tint,
-                shape: BoxShape.circle,
-              ),
+              decoration: BoxDecoration(color: tint, shape: BoxShape.circle),
             ),
           if (showCodexWindows) ...<Widget>[
             const SizedBox(width: 5),
@@ -534,7 +535,9 @@ class _ProviderBalanceCardState extends State<ProviderBalanceCard> {
                                   label: providerBalanceProtocolBadge(
                                     effectiveProtocol,
                                   ),
-                                  color: isOk ? emerald : scheme.onSurfaceVariant,
+                                  color: isOk
+                                      ? emerald
+                                      : scheme.onSurfaceVariant,
                                 )
                               else if (_isGeneric)
                                 _BalanceBadge(
@@ -571,7 +574,9 @@ class _ProviderBalanceCardState extends State<ProviderBalanceCard> {
                     ),
                   ],
                 ),
-                if (isOk && snap != null && snap.windows.isNotEmpty) ...<Widget>[
+                if (isOk &&
+                    snap != null &&
+                    snap.windows.isNotEmpty) ...<Widget>[
                   _buildCompactWindows(context, snap),
                 ],
               ],
@@ -797,7 +802,7 @@ class _ProviderBalanceCardState extends State<ProviderBalanceCard> {
                     const SizedBox(height: 5),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(999),
-                      child: LinearProgressIndicator(
+                      child: M3LoadingProgressBar(
                         minHeight: 4,
                         value: (_codexQuotaRemainingPercent(window) ?? 0) / 100,
                         backgroundColor: scheme.onSurface.withValues(
@@ -1087,7 +1092,7 @@ class _BalanceRefreshButton extends StatelessWidget {
               SizedBox(
                 width: 11.5,
                 height: 11.5,
-                child: CircularProgressIndicator(strokeWidth: 1.6, color: fg),
+                child: M3LoadingIndicator(strokeWidth: 1.6, color: fg),
               )
             else
               Icon(Icons.refresh_rounded, size: 13.5, color: fg),

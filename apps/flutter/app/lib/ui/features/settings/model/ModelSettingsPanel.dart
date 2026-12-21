@@ -106,7 +106,8 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
         if (type != 'OPENAI_CODEX' && type != 'DEEPSEEK') continue;
         if (type == 'OPENAI_CODEX') {
           codexSignedIn ??=
-              (await clients.servicesCodexOAuthService.sessionStatus()).signedIn;
+              (await clients.servicesCodexOAuthService.sessionStatus())
+                  .signedIn;
           if (!mounted || !codexSignedIn) continue;
         }
         try {
@@ -2602,18 +2603,24 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                                         final uri = Uri.tryParse(
                                           value.text.trim(),
                                         );
-                                        final isOfficial = uri != null &&
+                                        final isOfficial =
+                                            uri != null &&
                                             uri.scheme == 'https' &&
-                                            uri.host == schedule?.endpointHost &&
+                                            uri.host ==
+                                                schedule?.endpointHost &&
                                             uri.port == 443 &&
                                             uri.userInfo.isEmpty;
                                         return ProviderBillingEditor(
-                                          priceRateController: _priceRateController,
+                                          priceRateController:
+                                              _priceRateController,
                                           rateWindows: _rateWindows,
-                                          officialSchedule:
-                                              isOfficial ? schedule : null,
+                                          officialSchedule: isOfficial
+                                              ? schedule
+                                              : null,
                                           onRateWindowsChanged: (windows) =>
-                                              setState(() => _rateWindows = windows),
+                                              setState(
+                                                () => _rateWindows = windows,
+                                              ),
                                         );
                                       },
                                     ),
@@ -3998,7 +4005,9 @@ class _ProviderCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         if (chatProvider)
-                          SettingsActivePill(label: l10n.settingsModelCurrentMain)
+                          SettingsActivePill(
+                            label: l10n.settingsModelCurrentMain,
+                          )
                         else
                           Icon(
                             Icons.chevron_right,
@@ -4037,7 +4046,8 @@ class _ProviderCard extends StatelessWidget {
                             if (contextLabel != null)
                               _ProviderInfoBadge(label: contextLabel),
                             if (quotaSnapshot case final snapshot?
-                                when snapshot.status == core_proxy.QuotaProbeStatus.ok)
+                                when snapshot.status ==
+                                    core_proxy.QuotaProbeStatus.ok)
                               ProviderBalancePill(snapshot: snapshot),
                           ],
                         ),
@@ -5070,7 +5080,8 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     final mediaQuery = MediaQuery.of(buttonContext);
     final direction = Directionality.of(buttonContext);
     final desiredHeight =
-        8.0 + actions.length * 32.0 +
+        8.0 +
+        actions.length * 32.0 +
         actions.where((action) => action.dividerBefore).length * 8.0;
     final aboveSpace = targetRect.top - mediaQuery.padding.top - 8;
     final belowSpace =
@@ -5079,13 +5090,16 @@ class _ProviderDetailScreenState extends State<_ProviderDetailScreen>
     final availableHeight = (opensBelow ? belowSpace : aboveSpace)
         .clamp(80.0, double.infinity)
         .toDouble();
-    final popupHeight =
-        desiredHeight < availableHeight ? desiredHeight : availableHeight;
-    final popupWidth = (overlaySize.width - mediaQuery.padding.left -
-            mediaQuery.padding.right -
-            24)
-        .clamp(138.0, 210.0)
-        .toDouble();
+    final popupHeight = desiredHeight < availableHeight
+        ? desiredHeight
+        : availableHeight;
+    final popupWidth =
+        (overlaySize.width -
+                mediaQuery.padding.left -
+                mediaQuery.padding.right -
+                24)
+            .clamp(138.0, 210.0)
+            .toDouble();
     final horizontalStart = 12.0 + mediaQuery.padding.left;
     final horizontalEnd = 12.0 + mediaQuery.padding.right;
     final desiredLeft = direction == TextDirection.ltr
@@ -6495,7 +6509,7 @@ class _TestStatusDotState extends State<_TestStatusDot>
       case _ModelTestPhase.testing:
         mark = SizedBox.square(
           dimension: 10,
-          child: CircularProgressIndicator(
+          child: M3LoadingIndicator(
             strokeWidth: 1.6,
             color: colorScheme.primary,
           ),

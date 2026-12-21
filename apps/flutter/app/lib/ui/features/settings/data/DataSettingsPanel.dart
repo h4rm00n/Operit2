@@ -710,7 +710,7 @@ class _DataSettingsPanelState extends State<DataSettingsPanel> {
                     const SizedBox(height: 11),
                     ClipRRect(
                       borderRadius: BorderRadius.circular(999),
-                      child: const LinearProgressIndicator(minHeight: 5),
+                      child: const M3LoadingProgressBar(minHeight: 5),
                     ),
                   ],
                 ],
@@ -918,7 +918,7 @@ class _DataSettingsPanelState extends State<DataSettingsPanel> {
         else
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
-            child: const LinearProgressIndicator(minHeight: 4),
+            child: const M3LoadingProgressBar(minHeight: 4),
           ),
       ],
     );

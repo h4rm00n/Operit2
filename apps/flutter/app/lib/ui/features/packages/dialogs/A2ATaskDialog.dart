@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Manual invocation uses the same send/get/cancel operations as AI package calls.
 class A2ATaskDialog extends StatefulWidget {
   const A2ATaskDialog({super.key, required this.clients, required this.id});
@@ -112,7 +114,7 @@ class _A2ATaskDialogState extends State<A2ATaskDialog> {
               if (_busy)
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
-                  child: LinearProgressIndicator(),
+                  child: M3LoadingProgressBar(),
                 ),
               if (_result.isNotEmpty)
                 Padding(

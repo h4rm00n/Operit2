@@ -11,6 +11,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../components/SettingsSatinControls.dart';
 import 'AppLanguageControl.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class GlobalBehaviorSettingsPanel extends StatelessWidget {
   const GlobalBehaviorSettingsPanel({
     super.key,
@@ -317,7 +319,7 @@ class _VoiceInputBehaviorControlState extends State<VoiceInputBehaviorControl> {
           );
         }
         final committed = snapshot.data;
-        if (committed == null) return const LinearProgressIndicator();
+        if (committed == null) return const M3LoadingProgressBar();
         final value = _draft ?? committed;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,

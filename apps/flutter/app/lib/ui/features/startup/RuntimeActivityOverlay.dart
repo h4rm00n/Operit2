@@ -12,6 +12,8 @@ import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core;
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Global progress for loading extension packages.
 class RuntimeActivityOverlay extends StatefulWidget {
   const RuntimeActivityOverlay({
@@ -389,7 +391,7 @@ class _SmoothProgress extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (value == null) return LinearProgressIndicator(minHeight: minHeight);
+    if (value == null) return M3LoadingProgressBar(minHeight: minHeight);
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: value, end: value),
       duration: MediaQuery.disableAnimationsOf(context)
@@ -397,7 +399,7 @@ class _SmoothProgress extends StatelessWidget {
           : const Duration(milliseconds: 300),
       curve: Curves.easeOutCubic,
       builder: (context, value, child) =>
-          LinearProgressIndicator(value: value, minHeight: minHeight),
+          M3LoadingProgressBar(value: value, minHeight: minHeight),
     );
   }
 }
@@ -458,10 +460,7 @@ class _PluginLoadingRow extends StatelessWidget {
       'loading' => SizedBox(
         width: 22,
         height: 22,
-        child: CircularProgressIndicator(
-          strokeWidth: 2,
-          color: colorScheme.primary,
-        ),
+        child: M3LoadingIndicator(strokeWidth: 2, color: colorScheme.primary),
       ),
       'success' => Icon(
         Icons.check_circle,

@@ -23,6 +23,8 @@ import '../../../../viewmodel/ChatSelectionTransition.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import '../../../workspace/context_stats/TopBarCapsuleModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 const String _kSvgSliders =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>';
 const String _kSvgBlocks =
@@ -662,7 +664,7 @@ class _AgentInputMenuPopupState extends State<AgentInputMenuPopup> {
                   child: SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: M3LoadingIndicator(strokeWidth: 2),
                   ),
                 ),
               );
@@ -1698,9 +1700,11 @@ class _ChatSessionSummarySectionState
     final viewModel = widget.viewModel;
     final chatId = widget.currentChatId;
     _summaryStream = widget.showNativeStatistics
-        ? viewModel.watchContextRevision(chatId).asyncMap(
-            (_) => viewModel.chatCore.chatInputMenuSummary(chatId: chatId),
-          )
+        ? viewModel
+              .watchContextRevision(chatId)
+              .asyncMap(
+                (_) => viewModel.chatCore.chatInputMenuSummary(chatId: chatId),
+              )
         : null;
   }
 
@@ -1877,9 +1881,7 @@ class _ChatSessionSummarySectionState
       if (snapshot.hasError) {
         return Padding(
           padding: const EdgeInsets.all(12),
-          child: Text(
-            context.l10n.chatStatsLoadFailed('${snapshot.error}'),
-          ),
+          child: Text(context.l10n.chatStatsLoadFailed('${snapshot.error}')),
         );
       }
       final summary = snapshot.data;
@@ -1914,7 +1916,10 @@ class _ChatSessionSummarySectionState
                       color: colorScheme.onSurfaceVariant,
                     ),
                     const SizedBox(width: 8),
-                    Text(context.l10n.chatStatsTitle, style: textTheme.bodySmall),
+                    Text(
+                      context.l10n.chatStatsTitle,
+                      style: textTheme.bodySmall,
+                    ),
                     const Spacer(),
                     Text(
                       contextUsagePercentage == null
@@ -1986,7 +1991,10 @@ class _ChatSessionSummarySectionState
   );
 
   /// Calculates the current context usage percentage for the summary row.
-  double _contextUsagePercentage(ContextBudgetSnapshot budget, int currentWindowSize) {
+  double _contextUsagePercentage(
+    ContextBudgetSnapshot budget,
+    int currentWindowSize,
+  ) {
     if (!budget.hasLimit) {
       return 0;
     }

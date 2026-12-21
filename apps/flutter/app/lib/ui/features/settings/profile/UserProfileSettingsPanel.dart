@@ -18,6 +18,8 @@ import '../../packages/components/StoreVisuals.dart';
 import '../../packages/screens/GitHubOAuthLoginDialog.dart';
 import 'UserProfileSummaryTile.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 enum _IdentityAction { rename, chooseAvatar, clearAvatar, delete }
 
 class UserProfileSettingsPanel extends StatefulWidget {
@@ -249,7 +251,7 @@ class _UserProfileSettingsPanelState extends State<UserProfileSettingsPanel> {
                 padding: EdgeInsets.all(10),
                 child: SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: M3LoadingIndicator(strokeWidth: 2),
                 ),
               )
             : _loggedIn || error != null

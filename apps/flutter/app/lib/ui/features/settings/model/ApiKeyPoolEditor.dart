@@ -13,6 +13,8 @@ import '../components/SettingsControlStyles.dart';
 import '../components/SettingsSatinControls.dart';
 import '../data/UsageFormatters.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Magpie-inspired inline API key pool editor: supports inline single/batch
 /// adding, copy-all, per-key rate/concurrency/spend settings, preferred key
 /// selection, enable/disable toggling, removal, and health checks.
@@ -866,13 +868,13 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
         autovalidateMode: AutovalidateMode.onUserInteractionIfError,
         validator: (entries) =>
             (widget.allowEmpty && entries!.isEmpty) ||
-            entries!.any(
-              (entry) =>
-                  entry.isEnabled &&
-                  entry.key.trim().isNotEmpty &&
-                  entry.availabilityStatus !=
-                      core.ApiKeyAvailabilityStatus.unavailable,
-            )
+                entries!.any(
+                  (entry) =>
+                      entry.isEnabled &&
+                      entry.key.trim().isNotEmpty &&
+                      entry.availabilityStatus !=
+                          core.ApiKeyAvailabilityStatus.unavailable,
+                )
             ? null
             : l10n.settingsModelPoolNoEligible,
         builder: (field) => Column(
@@ -1002,7 +1004,7 @@ class _ApiKeyPoolEditorState extends State<ApiKeyPoolEditor> {
               ),
             if (_testing) ...[
               const SizedBox(height: 6),
-              const LinearProgressIndicator(),
+              const M3LoadingProgressBar(),
               const SizedBox(height: 4),
               Text(l10n.settingsModelTestProgress(_tested, _total)),
             ],

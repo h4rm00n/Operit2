@@ -10,6 +10,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../core/update/AppUpdateModels.dart';
 import '../../common/components/OperitDialog.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 bool _dialogOpen = false;
 
 /// One dialog per application, even if the sidebar switches layout mid-download.
@@ -315,7 +317,7 @@ class _AppUpdateDialogState extends State<AppUpdateDialog> {
                   preparing ||
                   installing) ...[
                 const SizedBox(height: 14),
-                LinearProgressIndicator(
+                M3LoadingProgressBar(
                   value: downloading
                       ? controller.progress
                       : reconstructing

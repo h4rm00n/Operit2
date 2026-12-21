@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../core/backup/ChatBackupService.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Shares directory selection and status across onboarding and repair.
 class ChatBackupDirectoryPanel extends StatefulWidget {
   /// Reports setup or deferral of the scheduled backup directory.
@@ -102,7 +104,7 @@ class _ChatBackupDirectoryPanelState extends State<ChatBackupDirectoryPanel> {
                 icon: _busy
                     ? const SizedBox.square(
                         dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: M3LoadingIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.folder_open),
                 label: Text(

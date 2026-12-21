@@ -14,6 +14,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import 'components/OperitDialog.dart';
 import 'PairingErrorText.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 enum PeerQrMode { scan, show }
 
 /// Returns a validated, explicitly confirmed code. Pairing remains owned by the caller.
@@ -314,7 +316,7 @@ class _PeerQrCodeDialogState extends State<PeerQrCodeDialog> {
         if (_busy)
           const SizedBox(
             height: 240,
-            child: Center(child: CircularProgressIndicator()),
+            child: Center(child: M3LoadingIndicator()),
           )
         else if (code != null)
           LayoutBuilder(
@@ -537,7 +539,7 @@ class _PeerQrCodeDialogState extends State<PeerQrCodeDialog> {
         if (_busy)
           const Padding(
             padding: EdgeInsets.only(top: 12),
-            child: LinearProgressIndicator(),
+            child: M3LoadingProgressBar(),
           ),
       ],
     );

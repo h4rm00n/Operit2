@@ -12,6 +12,8 @@ import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
 import '../../../ChatCompactionMessage.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// The fixed vertical space reserved at the bottom of the transcript.
 const double inputProcessingStatusLaneHeight = 56;
 
@@ -218,7 +220,7 @@ class _InputProcessingStatusLaneState extends State<InputProcessingStatusLane>
             key: ValueKey('summary-processing-indicator'),
             width: 14,
             height: 14,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: M3LoadingIndicator(strokeWidth: 2),
           ),
           const SizedBox(width: 8),
         ],

@@ -25,6 +25,7 @@ import 'ToolPkgComposeDslWebViewResourceLoader.dart';
 import 'ComposeDslImageSource.dart';
 import 'ToolPkgComposeDslWebViewBridgeRuntime.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 export 'ToolPkgComposeDslWebViewBridgeRuntime.dart'
     show composeDslWebViewInternalBridgeName;
 
@@ -820,7 +821,7 @@ class _ComposeDslWebViewState extends State<ComposeDslWebView> {
             top: 0,
             left: 0,
             right: 0,
-            child: LinearProgressIndicator(),
+            child: M3LoadingProgressBar(),
           ),
         if (errorText != null && errorText.trim().isNotEmpty)
           Positioned(

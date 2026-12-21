@@ -32,6 +32,8 @@ import 'ThemeCircularRevealHost.dart';
 import 'ThemeColorPresets.dart';
 import 'ThemeVideoAssetLoader.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class OperitTheme extends StatefulWidget {
   /// Creates one themed Flutter application root.
   const OperitTheme({
@@ -1317,7 +1319,7 @@ class _OperitThemePreviewState extends State<OperitThemePreview> {
         }
         if (_preparation != null &&
             preparation.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: M3LoadingIndicator());
         }
         final snapshot = _controller.themePreferenceSnapshot;
         final brightness = switch (snapshot.themeMode) {
@@ -1664,7 +1666,9 @@ class _VideoThemeBackgroundState extends State<_VideoThemeBackground> {
   void didUpdateWidget(covariant _VideoThemeBackground oldWidget) {
     super.didUpdateWidget(oldWidget);
     _synchronizeRequest();
-    if (oldWidget.loop != widget.loop || oldWidget.muted != widget.muted || oldWidget.autoplay != widget.autoplay) {
+    if (oldWidget.loop != widget.loop ||
+        oldWidget.muted != widget.muted ||
+        oldWidget.autoplay != widget.autoplay) {
       // Settings errors are observed, including when an older successful video
       // remains visible while its replacement is being prepared.
       _settingsUpdate = _settingsUpdate.then((_) => _updatePlaybackSettings());
@@ -1732,7 +1736,10 @@ class _VideoThemeBackgroundState extends State<_VideoThemeBackground> {
           await loader.dispose();
           return;
         }
-        if (muted == widget.muted && loop == widget.loop && autoplay == widget.autoplay) break;
+        if (muted == widget.muted &&
+            loop == widget.loop &&
+            autoplay == widget.autoplay)
+          break;
       }
       // No await between this check and publication: a failed candidate must
       // never dispose the previous successful video.
@@ -1765,7 +1772,11 @@ class _VideoThemeBackgroundState extends State<_VideoThemeBackground> {
     final loader = _activeLoader;
     if (!mounted || loader == null) return;
     try {
-      await loader.configure(muted: widget.muted, loop: widget.loop, autoplay: widget.autoplay);
+      await loader.configure(
+        muted: widget.muted,
+        loop: widget.loop,
+        autoplay: widget.autoplay,
+      );
     } on ThemeAssetFailure catch (failure) {
       _handlePlaybackFailure(loader, failure);
     } on FvpCreateCancelledException {

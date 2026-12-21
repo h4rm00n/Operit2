@@ -28,6 +28,8 @@ import 'StoreBrowseScreen.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Market section: featured entries, official offline extensions, community
 /// shelves, categories, search and the way into the creator center.
 class MarketPane extends StatefulWidget {
@@ -668,7 +670,7 @@ class _MarketPaneState extends State<MarketPane> {
                 SliverPadding(
                   padding: EdgeInsets.symmetric(horizontal: padding.left),
                   sliver: const SliverToBoxAdapter(
-                    child: LinearProgressIndicator(),
+                    child: M3LoadingProgressBar(),
                   ),
                 ),
               if (_searchLoading && market.isEmpty)

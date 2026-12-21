@@ -60,6 +60,8 @@ import '../voice_input/CoreChatVoiceInput.dart';
 import '../viewmodel/ChatSelectionTransition.dart';
 import '../viewmodel/ChatViewModel.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 const String _packageAttachmentPrefix = 'package_attach:';
 const String _workspaceMentionAttachmentPrefix = 'workspace_mention:';
 
@@ -201,7 +203,7 @@ class _BoundAIChatEmbedState extends State<_BoundAIChatEmbed> {
           return Center(child: SelectableText(snapshot.error.toString()));
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: M3LoadingIndicator());
         }
         return _AIChatSurface(
           viewModel: _viewModel,
@@ -444,9 +446,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           _workspaces = List<core_proxy.Workspace>.unmodifiable(workspaces);
           _updateTopBarTitle();
         });
-    _chatHistoryItemsSubscription = _viewModel
-        .clients
-        .chatRuntimeHolderMain
+    _chatHistoryItemsSubscription = _viewModel.clients.chatRuntimeHolderMain
         .chatHistoryListItemsFlow()
         .listen(
           (histories) {
@@ -1906,12 +1906,15 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         chatCompactionMessage(context.l10n, message) ?? message;
     final chatId = _currentChatId;
     final history = chatId == null ? null : _chatHistoryItemsById[chatId];
-    final projectName = _nonEmptyLabel(history?.workspaceName) ??
+    final projectName =
+        _nonEmptyLabel(history?.workspaceName) ??
         _getBoundWorkspaceName() ??
         context.l10n.uiDrawerContentWorkspaceLabel;
-    final groupName = _nonEmptyLabel(history?.group) ??
+    final groupName =
+        _nonEmptyLabel(history?.group) ??
         context.l10n.uiDrawerContentMatchesHistory;
-    final chatTitle = _nonEmptyLabel(history?.title) ??
+    final chatTitle =
+        _nonEmptyLabel(history?.title) ??
         _nonEmptyLabel(_currentChatTitle) ??
         'New Chat';
     final prefix = '$projectName/$groupName/$chatTitle';

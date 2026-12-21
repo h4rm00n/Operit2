@@ -17,6 +17,8 @@ import 'terminal/WorkspaceTerminalSessions.dart';
 import 'WorkspaceOverviewModels.dart';
 import 'WorkspaceTabModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceHomeContent extends StatefulWidget {
   /// Creates the workspace home content surface.
   const WorkspaceHomeContent({
@@ -1473,7 +1475,7 @@ class _WorkspaceInlineState extends StatelessWidget {
         if (progress)
           SizedBox.square(
             dimension: 14,
-            child: CircularProgressIndicator(strokeWidth: 1.8, color: color),
+            child: M3LoadingIndicator(strokeWidth: 1.8, color: color),
           )
         else
           Icon(icon, size: 15, color: color),

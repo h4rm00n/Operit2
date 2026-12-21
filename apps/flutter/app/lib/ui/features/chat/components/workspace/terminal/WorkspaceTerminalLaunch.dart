@@ -5,6 +5,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Shows a non-modal status while a manual terminal launch is pending.
 Future<void> launchWorkspaceTerminal({
   required BuildContext context,
@@ -36,7 +38,7 @@ Future<void> launchWorkspaceTerminal({
                     children: [
                       SizedBox.square(
                         dimension: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: M3LoadingIndicator(strokeWidth: 2),
                       ),
                       SizedBox(width: 12),
                       Flexible(

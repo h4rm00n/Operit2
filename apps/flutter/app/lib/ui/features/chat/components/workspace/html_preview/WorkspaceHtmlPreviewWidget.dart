@@ -9,6 +9,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../../theme/OperitGlassSurface.dart';
 import 'WorkspaceHtmlPreviewServer.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceHtmlPreviewWidget extends StatefulWidget {
   const WorkspaceHtmlPreviewWidget({
     super.key,
@@ -152,7 +154,7 @@ class _WorkspaceHtmlPreviewWidgetState
                     child: Center(
                       child: snapshot.hasError
                           ? Text(snapshot.error.toString())
-                          : const CircularProgressIndicator(),
+                          : const M3LoadingIndicator(),
                     ),
                   );
                 },
@@ -268,7 +270,7 @@ class _WorkspaceHtmlPreviewToolbar extends StatelessWidget {
               SizedBox(
                 width: 18,
                 height: 18,
-                child: CircularProgressIndicator(
+                child: M3LoadingIndicator(
                   strokeWidth: 2,
                   color: theme.colorScheme.primary,
                 ),

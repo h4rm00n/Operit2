@@ -20,6 +20,8 @@ import 'MarkdownImagePreview.dart';
 import 'MarkdownFileScope.dart';
 import 'MarkdownLink.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class MarkdownRemoteImage extends StatelessWidget {
   /// Creates a Markdown image backed by the runtime file or HTTP service.
   const MarkdownRemoteImage({
@@ -388,7 +390,7 @@ class _MarkdownImageStatus extends StatelessWidget {
         child: Center(
           child: SizedBox.square(
             dimension: 18,
-            child: CircularProgressIndicator(strokeWidth: 2),
+            child: M3LoadingIndicator(strokeWidth: 2),
           ),
         ),
       );

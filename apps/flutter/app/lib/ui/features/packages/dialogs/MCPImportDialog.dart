@@ -11,6 +11,8 @@ import '../../../theme/OperitFormStyles.dart';
 import '../utils/MCPCommandRunner.dart';
 import '../components/ExtensionScopeControls.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class MCPImportResult {
   const MCPImportResult({required this.message});
 
@@ -160,10 +162,7 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
               ),
               if (_busy) ...<Widget>[
                 const SizedBox(height: 16),
-                LinearProgressIndicator(
-                  minHeight: 2,
-                  color: colorScheme.primary,
-                ),
+                M3LoadingProgressBar(minHeight: 2, color: colorScheme.primary),
               ],
             ],
           ),
@@ -266,7 +265,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
       final count = await widget.clients.permissionsMcpRuntimeMcpLocalServer
           .mergeConfigFromJsonWithScope(jsonConfig: jsonConfig, scope: scope!);
       await _applyImportedServerLifecycles(lifecycles);
-      return AppLocalizationContext.current.uiMCPImportDialogMergeConfig((count).toString());
+      return AppLocalizationContext.current.uiMCPImportDialogMergeConfig(
+        (count).toString(),
+      );
     });
   }
 
@@ -288,7 +289,9 @@ class _MCPImportDialogState extends State<MCPImportDialog> {
       final count = await widget.clients.permissionsMcpRuntimeMcpLocalServer
           .mergeConfigFromJsonWithScope(jsonConfig: jsonConfig, scope: scope!);
       await _applyImportedServerLifecycles(lifecycles);
-      return AppLocalizationContext.current.uiMCPImportDialogMergeConfig((count).toString());
+      return AppLocalizationContext.current.uiMCPImportDialogMergeConfig(
+        (count).toString(),
+      );
     });
   }
 

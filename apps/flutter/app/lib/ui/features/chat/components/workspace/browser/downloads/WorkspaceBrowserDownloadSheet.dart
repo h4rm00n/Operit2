@@ -9,6 +9,8 @@ import '../../file_preview/WorkspaceExternalOpenAction.dart';
 import '../chrome/WorkspaceBrowserPopupWidgets.dart';
 import 'WorkspaceBrowserDownloadStore.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 enum _DownloadFilter { all, inProgress, completed, failed }
 
 enum _DownloadAction { open, location, save, cancel, retry, remove }
@@ -317,7 +319,7 @@ class _DownloadCard extends StatelessWidget {
               ),
               if (opening || active) ...<Widget>[
                 const SizedBox(height: 8),
-                LinearProgressIndicator(
+                M3LoadingProgressBar(
                   value:
                       opening ||
                           item.totalBytes == null ||

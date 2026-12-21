@@ -21,6 +21,8 @@ import '../../features/settings/models/SettingsModels.dart';
 import '../../features/settings/screens/SettingsScreen.dart';
 import '../navigation/AppNavigationModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 abstract class OperitScreen {
   /// Creates a route with explicit ownership of its bottom system inset.
   const OperitScreen({
@@ -361,7 +363,7 @@ class _ToolPkgComposeDslRouteHostState
         }
         final plugin = snapshot.data;
         if (plugin == null) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: M3LoadingIndicator());
         }
         return ToolPkgUiLauncherScreen(
           clients: _clients,

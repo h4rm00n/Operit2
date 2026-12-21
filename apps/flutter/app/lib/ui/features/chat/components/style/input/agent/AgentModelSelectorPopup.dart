@@ -23,6 +23,8 @@ import '../../../../../../common/contributions/ToolPkgChatUiCatalog.dart';
 import '../../../../viewmodel/ChatViewModel.dart';
 import '../../../../../settings/model/ProviderLogo.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class AgentModelSelectorPopup extends StatefulWidget {
   const AgentModelSelectorPopup({
     super.key,
@@ -2342,7 +2344,7 @@ class _DelayedLoadingSpinnerState extends State<_DelayedLoadingSpinner> {
           duration: const Duration(milliseconds: 140),
           child: const SizedBox.square(
             dimension: 20,
-            child: CircularProgressIndicator(strokeWidth: 2.2),
+            child: M3LoadingIndicator(strokeWidth: 2.2),
           ),
         ),
       ),

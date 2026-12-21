@@ -711,7 +711,7 @@ class _ComposeProgramExecutorState extends State<_ComposeProgramExecutor> {
         );
       case 'LinearProgressIndicator':
         final progress = _number(props['progress']);
-        return LinearProgressIndicator(
+        return M3LoadingProgressBar(
           value: progress?.clamp(0, 1).toDouble(),
           color: _color(context, props['color']),
           backgroundColor: _color(context, props['trackColor']),
@@ -722,7 +722,7 @@ class _ComposeProgramExecutorState extends State<_ComposeProgramExecutor> {
           color: _color(context, props['color']),
         );
       case 'CircularProgressIndicator':
-        return CircularProgressIndicator(
+        return M3LoadingIndicator(
           value: _number(props['progress'])?.clamp(0, 1).toDouble(),
           strokeWidth: _number(props['strokeWidth']) ?? 4,
           color: _color(context, props['color']),

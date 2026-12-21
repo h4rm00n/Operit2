@@ -6,6 +6,8 @@ import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../userscripts/WorkspaceUserscriptModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceBrowserMenuSheet extends StatefulWidget {
   const WorkspaceBrowserMenuSheet({
     super.key,
@@ -103,7 +105,7 @@ class _WorkspaceBrowserMenuSheetState extends State<WorkspaceBrowserMenuSheet> {
             future: _menuCommandsFuture,
             builder: (context, snapshot) {
               if (snapshot.connectionState != ConnectionState.done) {
-                return const LinearProgressIndicator();
+                return const M3LoadingProgressBar();
               }
               if (snapshot.hasError) {
                 return ListTile(

@@ -8,6 +8,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../../../common/PeerErrorText.dart';
 import 'TopologyDisclosureRow.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Describes the current stage of a synchronization link.
 class SyncRouteProgress {
   /// Wraps a Core snapshot and its observer-safe error flag.
@@ -172,7 +174,7 @@ class SyncRouteObservationRow extends StatelessWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              LinearProgressIndicator(
+              M3LoadingProgressBar(
                 value: progress.fraction ?? 0,
                 minHeight: 2,
                 color: color,

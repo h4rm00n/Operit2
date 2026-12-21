@@ -7,6 +7,8 @@ import '../../core/backup/ChatBackupDirectoryStorage.dart';
 import '../../core/backup/ChatBackupService.dart';
 import '../../core/proxy/generated/CoreProxyModels.g.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Browses database backups from a folder chosen for this restore session.
 class ChatBackupRestorePanel extends StatefulWidget {
   const ChatBackupRestorePanel({
@@ -209,7 +211,7 @@ class _ChatBackupRestorePanelState extends State<ChatBackupRestorePanel> {
       ),
       const SizedBox(height: 12),
       if (_busy && (ModalRoute.of(context)?.isCurrent ?? true))
-        const LinearProgressIndicator(),
+        const M3LoadingProgressBar(),
       if (_error != null)
         SelectableText(
           _error!,

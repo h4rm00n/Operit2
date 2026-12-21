@@ -332,7 +332,9 @@ class ChatScreenContent extends StatelessWidget {
                                       child: ColoredBox(
                                         color: theme.scaffoldBackgroundColor,
                                         child: AnimatedOpacity(
-                                          opacity: showChatSwitchLoading ? 1 : 0,
+                                          opacity: showChatSwitchLoading
+                                              ? 1
+                                              : 0,
                                           duration: const Duration(
                                             milliseconds: 140,
                                           ),
@@ -369,7 +371,8 @@ class ChatScreenContent extends StatelessWidget {
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
                               maxWidth:
-                                  themePreferenceSnapshot.bubbleWideLayoutEnabled
+                                  themePreferenceSnapshot
+                                      .bubbleWideLayoutEnabled
                                   ? chatWideContentMaxWidth
                                   : chatContentMaxWidth,
                             ),
@@ -395,31 +398,45 @@ class ChatScreenContent extends StatelessWidget {
                           child: isMultiSelectMode
                               ? ValueListenableBuilder<List<ChatUiMessage>>(
                                   valueListenable: messagesListenable,
-                                  builder: (context, _, _) => ChatMultiSelectBar(
-                                    selectedCount:
-                                        selectedMessageTimestamps.length,
-                                    allSelected:
-                                        _selectableMessageTimestamps.isNotEmpty &&
-                                        _selectableMessageTimestamps.length ==
+                                  builder: (context, _, _) =>
+                                      ChatMultiSelectBar(
+                                        selectedCount:
                                             selectedMessageTimestamps.length,
-                                    onClose: onExitMultiSelectMode,
-                                    onToggleSelectAll:
-                                        _selectableMessageTimestamps.isNotEmpty &&
-                                            _selectableMessageTimestamps.length ==
-                                                selectedMessageTimestamps.length
-                                        ? onClearMessageSelection
-                                        : onSelectAllMessages,
-                                    onCopy: selectedMessageTimestamps.isEmpty
-                                        ? null
-                                        : () => _copySelectedMessages(context),
-                                    onShareImage:
-                                        selectedMessageTimestamps.isEmpty
-                                        ? null
-                                        : () => _generateShareImage(context),
-                                    onDelete: selectedMessageTimestamps.isEmpty
-                                        ? null
-                                        : () => _confirmDeleteSelected(context),
-                                  ),
+                                        allSelected:
+                                            _selectableMessageTimestamps
+                                                .isNotEmpty &&
+                                            _selectableMessageTimestamps
+                                                    .length ==
+                                                selectedMessageTimestamps
+                                                    .length,
+                                        onClose: onExitMultiSelectMode,
+                                        onToggleSelectAll:
+                                            _selectableMessageTimestamps
+                                                    .isNotEmpty &&
+                                                _selectableMessageTimestamps
+                                                        .length ==
+                                                    selectedMessageTimestamps
+                                                        .length
+                                            ? onClearMessageSelection
+                                            : onSelectAllMessages,
+                                        onCopy:
+                                            selectedMessageTimestamps.isEmpty
+                                            ? null
+                                            : () => _copySelectedMessages(
+                                                context,
+                                              ),
+                                        onShareImage:
+                                            selectedMessageTimestamps.isEmpty
+                                            ? null
+                                            : () =>
+                                                  _generateShareImage(context),
+                                        onDelete:
+                                            selectedMessageTimestamps.isEmpty
+                                            ? null
+                                            : () => _confirmDeleteSelected(
+                                                context,
+                                              ),
+                                      ),
                                 )
                               : DrawerGestureExclusion(
                                   child: _buildChatInputSection(inputStyle),
@@ -761,7 +778,7 @@ class ChatScreenContent extends StatelessWidget {
               const SizedBox(
                 width: 22,
                 height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
+                child: M3LoadingIndicator(strokeWidth: 2.5),
               ),
               const SizedBox(width: 14),
               Flexible(child: Text(l10n.chatShareImageGenerating)),
@@ -894,8 +911,8 @@ class _ChatKeyboardLift extends StatelessWidget {
     final color = background != null
         ? Color(background)
         : prefs.inputStyle == ThemePreferenceDefaults.INPUT_STYLE_AGENT
-            ? scheme.surfaceContainer
-            : scheme.surface;
+        ? scheme.surfaceContainer
+        : scheme.surface;
     return _ComposerSurface(
       inset: keyboardInset,
       layoutRevision: layoutRevision,
@@ -922,7 +939,10 @@ class _ComposerSurface extends SingleChildRenderObjectWidget {
       _RenderComposerSurface(inset, layoutRevision, fill);
 
   @override
-  void updateRenderObject(BuildContext context, _RenderComposerSurface renderObject) {
+  void updateRenderObject(
+    BuildContext context,
+    _RenderComposerSurface renderObject,
+  ) {
     renderObject.update(inset, layoutRevision, fill);
   }
 }
@@ -935,9 +955,7 @@ class _RenderComposerSurface extends RenderProxyBox {
   Color _fill;
 
   void update(double inset, int layoutRevision, Color fill) {
-    if (_inset == inset &&
-        _layoutRevision == layoutRevision &&
-        _fill == fill) {
+    if (_inset == inset && _layoutRevision == layoutRevision && _fill == fill) {
       return;
     }
     _inset = inset;
@@ -973,7 +991,12 @@ class _RenderComposerSurface extends RenderProxyBox {
   void paint(PaintingContext context, Offset offset) {
     if (_inset > 0) {
       context.canvas.drawRect(
-        Rect.fromLTWH(offset.dx, offset.dy + size.height - _inset, size.width, _inset),
+        Rect.fromLTWH(
+          offset.dx,
+          offset.dy + size.height - _inset,
+          size.width,
+          _inset,
+        ),
         Paint()..color = _fill,
       );
     }

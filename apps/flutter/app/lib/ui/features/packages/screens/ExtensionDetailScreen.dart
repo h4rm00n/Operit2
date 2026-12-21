@@ -34,6 +34,8 @@ import '../utils/PackageDisplayUtils.dart';
 import 'ToolPkgDesktopWidgetsScreen.dart';
 import 'ToolPkgUiLauncherScreen.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Detail route shared by installed extensions and offline official ones.
 class ExtensionDetailScreen extends StatefulWidget {
   const ExtensionDetailScreen({
@@ -979,7 +981,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     if (_togglingSubpackages.contains(subpackage.packageName)) {
       return const SizedBox.square(
         dimension: 22,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: M3LoadingIndicator(strokeWidth: 2),
       );
     }
     return Switch(
@@ -1005,9 +1007,10 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           );
       if (!success) {
         throw StateError(
-          AppLocalizationContext.current.uiExtensionDetailScreenSetSubpackageEnabled(
-            (subpackage.packageName).toString(),
-          ),
+          AppLocalizationContext.current
+              .uiExtensionDetailScreenSetSubpackageEnabled(
+                (subpackage.packageName).toString(),
+              ),
         );
       }
       await _loadDetails();
@@ -1258,7 +1261,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
               trailing: _mcpBusy
                   ? const SizedBox.square(
                       dimension: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: M3LoadingIndicator(strokeWidth: 2),
                     )
                   : Wrap(
                       spacing: 4,
@@ -1406,7 +1409,7 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
           icon: _describing
               ? const SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: M3LoadingIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.auto_fix_high_outlined),
         ),
@@ -1979,7 +1982,7 @@ class _EnableToggle extends StatelessWidget {
                     padding: EdgeInsets.only(right: 8),
                     child: SizedBox.square(
                       dimension: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: M3LoadingIndicator(strokeWidth: 2),
                     ),
                   )
                 : const SizedBox.shrink(),
