@@ -164,10 +164,16 @@ bool _providerQuotaIsAvailable(core.ProviderQuotaSnapshot? snapshot) {
         .map(_codexQuotaRemainingPercent)
         .whereType<double>();
     if (remainingPercents.isNotEmpty) {
-      return remainingPercents.any((percent) => percent > 0);
+      return remainingPercents.every((percent) => percent.round() > 0);
     }
   }
   return snapshot.balance?.isAvailable ?? true;
+}
+
+Color _codexQuotaWindowTint(core.QuotaWindow window, ColorScheme scheme) {
+  final remaining = _codexQuotaRemainingPercent(window);
+  if (remaining == null) return scheme.onSurfaceVariant;
+  return remaining.round() == 0 ? scheme.error : const Color(0xFF10B981);
 }
 
 String _codexQuotaWindowValue(core.QuotaWindow window) {
@@ -264,7 +270,9 @@ class ProviderBalancePill extends StatelessWidget {
                           fontSize: 10.5,
                           height: 1.25,
                           fontWeight: FontWeight.w700,
-                          color: isDark ? tint.withValues(alpha: 0.96) : tint,
+                          color: probing
+                              ? scheme.primary
+                              : _codexQuotaWindowTint(window, scheme),
                         ),
                       ),
                     ),
@@ -791,15 +799,12 @@ class _ProviderBalanceCardState extends State<ProviderBalanceCard> {
                       borderRadius: BorderRadius.circular(999),
                       child: LinearProgressIndicator(
                         minHeight: 4,
-                        value: ((window.usedPercent ?? 0) / 100).clamp(
-                          0.0,
-                          1.0,
-                        ),
+                        value: (_codexQuotaRemainingPercent(window) ?? 0) / 100,
                         backgroundColor: scheme.onSurface.withValues(
                           alpha: isDark ? 0.12 : 0.08,
                         ),
                         valueColor: AlwaysStoppedAnimation<Color>(
-                          scheme.primary,
+                          _codexQuotaWindowTint(window, scheme),
                         ),
                       ),
                     ),

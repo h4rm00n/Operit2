@@ -219,6 +219,14 @@ class ChatScreenContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return _ChatKeyboardInsetBuilder(builder: _buildWithKeyboardInset);
+  }
+
+  Widget _buildWithKeyboardInset(
+    BuildContext context,
+    double keyboardBottomInset,
+    int keyboardLayoutRevision,
+  ) {
     final theme = Theme.of(context);
     final themePreferenceSnapshot = OperitTheme.of(
       context,
@@ -277,6 +285,8 @@ class ChatScreenContent extends StatelessWidget {
                                       child: _buildChatArea(
                                         context,
                                         bottomContentInset: statusLaneInset,
+                                        keyboardBottomInset:
+                                            keyboardBottomInset,
                                       ),
                                     ),
                                   ),
@@ -333,7 +343,7 @@ class ChatScreenContent extends StatelessWidget {
                                             ),
                                             size: 64,
                                             duration: Duration(
-                                              milliseconds: 1320,
+                                              milliseconds: 2400,
                                             ),
                                           ),
                                         ),
@@ -347,6 +357,8 @@ class ChatScreenContent extends StatelessWidget {
                       ),
                 ),
                 _ChatKeyboardLift(
+                  keyboardInset: keyboardBottomInset,
+                  layoutRevision: keyboardLayoutRevision,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
@@ -538,6 +550,7 @@ class ChatScreenContent extends StatelessWidget {
   Widget _buildChatArea(
     BuildContext context, {
     required double bottomContentInset,
+    required double keyboardBottomInset,
   }) {
     return ChatArea(
       messages: messages,
@@ -582,7 +595,7 @@ class ChatScreenContent extends StatelessWidget {
       hasCustomBackground:
           backgroundUri != null && backgroundUri!.trim().isNotEmpty,
       bottomContentInset: bottomContentInset,
-      isKeyboardVisible: MediaQuery.viewInsetsOf(context).bottom > 0,
+      keyboardBottomInset: keyboardBottomInset,
     );
   }
 
@@ -786,15 +799,91 @@ class ChatScreenContent extends StatelessWidget {
   }
 }
 
+/// Rechecks keyboard insets after metric changes and app resume.
+class _ChatKeyboardInsetBuilder extends StatefulWidget {
+  const _ChatKeyboardInsetBuilder({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    double keyboardBottomInset,
+    int keyboardLayoutRevision,
+  )
+  builder;
+
+  @override
+  State<_ChatKeyboardInsetBuilder> createState() =>
+      _ChatKeyboardInsetBuilderState();
+}
+
+class _ChatKeyboardInsetBuilderState extends State<_ChatKeyboardInsetBuilder>
+    with WidgetsBindingObserver {
+  double _keyboardBottomInset = 0;
+  int _layoutRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncKeyboardInset(notify: false);
+  }
+
+  @override
+  void didChangeMetrics() => _syncKeyboardInset();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncKeyboardInset(force: true);
+    });
+  }
+
+  void _syncKeyboardInset({bool notify = true, bool force = false}) {
+    if (!mounted) return;
+    final nextInset = MediaQueryData.fromView(
+      View.of(context),
+    ).viewInsets.bottom;
+    if (nextInset == _keyboardBottomInset && !force) return;
+    if (notify) {
+      setState(() {
+        _keyboardBottomInset = nextInset;
+        if (force) _layoutRevision += 1;
+      });
+    } else {
+      _keyboardBottomInset = nextInset;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _keyboardBottomInset, _layoutRevision);
+}
+
 /// Reserve keyboard space below the composer while the transcript resizes above it.
 class _ChatKeyboardLift extends StatelessWidget {
-  const _ChatKeyboardLift({required this.child});
+  const _ChatKeyboardLift({
+    required this.keyboardInset,
+    required this.layoutRevision,
+    required this.child,
+  });
 
+  final double keyboardInset;
+  final int layoutRevision;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
-    final keyboardInset = MediaQuery.viewInsetsOf(context).bottom;
     final prefs = OperitTheme.of(context).themePreferenceSnapshot;
     final scheme = Theme.of(context).colorScheme;
     final background = prefs.inputBackgroundColor;
@@ -805,6 +894,7 @@ class _ChatKeyboardLift extends StatelessWidget {
             : scheme.surface;
     return _ComposerSurface(
       inset: keyboardInset,
+      layoutRevision: layoutRevision,
       fill: Color.alphaBlend(color, scheme.surface),
       child: SizedBox(width: double.infinity, child: child),
     );
@@ -814,32 +904,40 @@ class _ChatKeyboardLift extends StatelessWidget {
 class _ComposerSurface extends SingleChildRenderObjectWidget {
   const _ComposerSurface({
     required this.inset,
+    required this.layoutRevision,
     required this.fill,
     required super.child,
   });
 
   final double inset;
+  final int layoutRevision;
   final Color fill;
 
   @override
   _RenderComposerSurface createRenderObject(BuildContext context) =>
-      _RenderComposerSurface(inset, fill);
+      _RenderComposerSurface(inset, layoutRevision, fill);
 
   @override
   void updateRenderObject(BuildContext context, _RenderComposerSurface renderObject) {
-    renderObject.update(inset, fill);
+    renderObject.update(inset, layoutRevision, fill);
   }
 }
 
 class _RenderComposerSurface extends RenderProxyBox {
-  _RenderComposerSurface(this._inset, this._fill);
+  _RenderComposerSurface(this._inset, this._layoutRevision, this._fill);
 
   double _inset;
+  int _layoutRevision;
   Color _fill;
 
-  void update(double inset, Color fill) {
-    if (_inset == inset && _fill == fill) return;
+  void update(double inset, int layoutRevision, Color fill) {
+    if (_inset == inset &&
+        _layoutRevision == layoutRevision &&
+        _fill == fill) {
+      return;
+    }
     _inset = inset;
+    _layoutRevision = layoutRevision;
     _fill = fill;
     markNeedsLayout();
     markNeedsPaint();

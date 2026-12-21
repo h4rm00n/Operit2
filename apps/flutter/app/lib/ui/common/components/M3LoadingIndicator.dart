@@ -9,7 +9,7 @@ class M3LoadingIndicator extends StatefulWidget {
     super.key,
     this.size = 36,
     this.color,
-    this.duration = const Duration(milliseconds: 1320),
+    this.duration = const Duration(milliseconds: 2400),
   });
 
   final double size;
@@ -81,6 +81,7 @@ class _M3LoadingPolygonPainter extends CustomPainter {
     final morph = Curves.easeInOutCubic.transform(phase - phase.floor());
     final rotation = progress * math.pi * 2;
 
+    canvas.saveLayer(Offset.zero & size, Paint());
     _drawPolygon(
       canvas,
       center: center,
@@ -94,9 +95,10 @@ class _M3LoadingPolygonPainter extends CustomPainter {
       center: center,
       radius: radius * (0.92 + morph * 0.08),
       sides: _sides[nextIndex],
-      rotation: rotation + morph * math.pi / 6,
+      rotation: rotation,
       alpha: morph,
     );
+    canvas.restore();
   }
 
   void _drawPolygon(
@@ -124,7 +126,9 @@ class _M3LoadingPolygonPainter extends CustomPainter {
       }
     }
     path.close();
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: alpha));
+    canvas.drawPath(path, Paint()
+      ..blendMode = BlendMode.plus
+      ..color = color.withValues(alpha: alpha));
   }
 
   @override
@@ -137,7 +141,7 @@ class M3LoadingPane extends StatelessWidget {
   const M3LoadingPane({
     super.key,
     this.size = 38,
-    this.duration = const Duration(milliseconds: 1320),
+    this.duration = const Duration(milliseconds: 2400),
   });
 
   final double size;

@@ -78,7 +78,7 @@ class ChatArea extends StatefulWidget {
     required this.onToggleMessageSelection,
     required this.onRefreshRequested,
     required this.bottomContentInset,
-    required this.isKeyboardVisible,
+    required this.keyboardBottomInset,
     this.splitMarkdownContent,
     this.isMultiSelectMode = false,
     this.selectedMessageTimestamps = const <int>{},
@@ -122,7 +122,7 @@ class ChatArea extends StatefulWidget {
   final MessageTimestampSelectionAction onToggleMessageSelection;
   final Future<void> Function() onRefreshRequested;
   final double bottomContentInset;
-  final bool isKeyboardVisible;
+  final double keyboardBottomInset;
   final MarkdownCopySplitter? splitMarkdownContent;
   final bool isMultiSelectMode;
   final Set<int> selectedMessageTimestamps;
@@ -166,6 +166,7 @@ class _ChatAreaState extends State<ChatArea>
   final Set<int> _activeUserScrollPointers = <int>{};
   bool _messageAnchorCollectionScheduled = false;
   double _viewportHeight = 0;
+  double? _keyboardStableViewportHeight;
   final ValueNotifier<double> _viewportHeightNotifier = ValueNotifier<double>(
     0,
   );
@@ -345,6 +346,7 @@ class _ChatAreaState extends State<ChatArea>
     // rebuild all visible rows on every animation frame.
     final viewport = Stack(
       key: _viewportKey,
+      clipBehavior: Clip.none,
       children: <Widget>[
         NotificationListener<SizeChangedLayoutNotification>(
           onNotification: _handleSizeChangedLayoutNotification,
@@ -437,43 +439,61 @@ class _ChatAreaState extends State<ChatArea>
                     return ValueListenableBuilder<bool>(
                       valueListenable:
                           UserPreferencesManager.chatScrollNavigatorOnLeft,
-                      builder: (context, onLeft, _) => AnimatedOpacity(
-                        opacity: widget.isKeyboardVisible ? 0 : 1,
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeInOutCubic,
-                        child: IgnorePointer(
-                          ignoring: widget.isKeyboardVisible,
-                          child: ChatScrollNavigator(
-                            onLeft: onLeft,
-                            messages: widget.messages,
-                            currentChatId: widget.currentChatId,
-                            scrollController: widget.scrollController,
-                            messageAnchors: _messageAnchorsNotifier,
-                            viewportHeight: viewportHeight,
-                            autoScrollToBottom: autoScrollToBottom,
-                            hasNewerDisplayHistory:
-                                widget.hasNewerDisplayHistory,
-                            messageNavigation: widget.messageNavigation,
-                            loadLocatorEntries: widget.loadLocatorEntries,
-                            onRequestLatestMessages:
-                                widget.onShowLatestDisplayWindow,
-                            onAutoScrollToBottomChanged:
-                                widget.onAutoScrollToBottomChanged,
-                            onJumpToMessageTimestamp:
-                                _jumpToMessageTimestamp,
-                            onJumpToMessage: _jumpToMessageIndex,
-                            onToggleFavoriteMessage:
-                                widget.onToggleFavoriteMessage,
-                            onRequestScrollToBottom:
-                                _scrollToBottomFromNavigator,
-                            showNavigatorChip: showNavigatorChip,
-                            onNavigatorChipHidden: () {
-                              _showNavigatorChipNotifier.value = false;
-                              _userScrollSessionActive = false;
-                            },
+                      builder: (context, onLeft, _) {
+                        final isKeyboardVisible =
+                            widget.keyboardBottomInset > 0;
+                        if (isKeyboardVisible &&
+                            _keyboardStableViewportHeight == null &&
+                            viewportHeight > 0) {
+                          _keyboardStableViewportHeight =
+                              viewportHeight + widget.keyboardBottomInset;
+                        }
+                        final railViewportHeight = isKeyboardVisible
+                            ? _keyboardStableViewportHeight ?? viewportHeight
+                            : viewportHeight;
+                        return IgnorePointer(
+                          ignoring: isKeyboardVisible,
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            minHeight: railViewportHeight,
+                            maxHeight: railViewportHeight,
+                            child: AnimatedOpacity(
+                              opacity: isKeyboardVisible ? 0 : 1,
+                              duration: const Duration(milliseconds: 160),
+                              curve: Curves.easeInOutCubic,
+                              child: ChatScrollNavigator(
+                                onLeft: onLeft,
+                                messages: widget.messages,
+                                currentChatId: widget.currentChatId,
+                                scrollController: widget.scrollController,
+                                messageAnchors: _messageAnchorsNotifier,
+                                viewportHeight: railViewportHeight,
+                                autoScrollToBottom: autoScrollToBottom,
+                                hasNewerDisplayHistory:
+                                    widget.hasNewerDisplayHistory,
+                                messageNavigation: widget.messageNavigation,
+                                loadLocatorEntries: widget.loadLocatorEntries,
+                                onRequestLatestMessages:
+                                    widget.onShowLatestDisplayWindow,
+                                onAutoScrollToBottomChanged:
+                                    widget.onAutoScrollToBottomChanged,
+                                onJumpToMessageTimestamp:
+                                    _jumpToMessageTimestamp,
+                                onJumpToMessage: _jumpToMessageIndex,
+                                onToggleFavoriteMessage:
+                                    widget.onToggleFavoriteMessage,
+                                onRequestScrollToBottom:
+                                    _scrollToBottomFromNavigator,
+                                showNavigatorChip: showNavigatorChip,
+                                onNavigatorChipHidden: () {
+                                  _showNavigatorChipNotifier.value = false;
+                                  _userScrollSessionActive = false;
+                                },
+                              ),
+                            ),
                           ),
-                        ),
-                      ),
+                        );
+                      },
                     );
                   },
                 );
@@ -1178,6 +1198,15 @@ class _ChatAreaState extends State<ChatArea>
   @override
   void didUpdateWidget(ChatArea oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final wasKeyboardVisible = oldWidget.keyboardBottomInset > 0;
+    final isKeyboardVisible = widget.keyboardBottomInset > 0;
+    if (!wasKeyboardVisible && isKeyboardVisible) {
+      _keyboardStableViewportHeight = _viewportHeight > 0
+          ? _viewportHeight
+          : null;
+    } else if (wasKeyboardVisible && !isKeyboardVisible) {
+      _keyboardStableViewportHeight = null;
+    }
     _pruneCompletedParkedRows(widget.messages);
     final bridgeChanged = oldWidget.clients.bridge != widget.clients.bridge;
     if (bridgeChanged) {

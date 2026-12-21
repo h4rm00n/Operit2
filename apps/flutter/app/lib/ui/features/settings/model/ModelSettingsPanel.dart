@@ -88,32 +88,26 @@ class ModelSettingsPanelState extends State<ModelSettingsPanel>
           for (final s in state.snapshots) s.providerId: s,
         };
       });
-      await _refreshSignedInCodexQuotas();
+      await _refreshVisibleProviderQuotas();
     } on CoreLinkError {
       // Surface stays usable even if quota state fails to load.
     }
   }
 
-  /// Codex has no API key to query manually; refresh its subscription windows
-  /// from the shared ChatGPT OAuth session so model cards can show 5h and 7d.
-  Future<void> _refreshSignedInCodexQuotas() async {
+  /// Refreshes supported balance readouts when the model panel opens.
+  Future<void> _refreshVisibleProviderQuotas() async {
     try {
       final providers = await clients.preferencesModelConfigManager
           .getProviderProfiles();
-      final codexProviders = providers
-          .where((provider) => provider.providerTypeId == 'OPENAI_CODEX')
-          .toList();
-      if (codexProviders.isEmpty) return;
-      final session = await clients.servicesCodexOAuthService.sessionStatus();
-      if (!mounted || !session.signedIn) return;
-
-      final nowMs = DateTime.now().millisecondsSinceEpoch;
-      for (final provider in codexProviders) {
-        final cached = _quotaSnapshots[provider.id];
-        if (cached != null &&
-            cached.status == core_proxy.QuotaProbeStatus.ok &&
-            nowMs - cached.asOfMs < const Duration(minutes: 5).inMilliseconds) {
-          continue;
+      bool? codexSignedIn;
+      for (final provider in providers) {
+        if (!mounted) return;
+        final type = provider.providerTypeId;
+        if (type != 'OPENAI_CODEX' && type != 'DEEPSEEK') continue;
+        if (type == 'OPENAI_CODEX') {
+          codexSignedIn ??=
+              (await clients.servicesCodexOAuthService.sessionStatus()).signedIn;
+          if (!mounted || !codexSignedIn) continue;
         }
         try {
           final snapshot = await clients.servicesProviderQuotaService
