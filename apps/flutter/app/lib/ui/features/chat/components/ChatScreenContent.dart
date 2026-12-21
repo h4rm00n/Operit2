@@ -263,13 +263,13 @@ class ChatScreenContent extends StatelessWidget {
                   child: _RunningTerminalSessionsBuilder(
                     chatId: currentChatId,
                     builder: (context, hasRunningTerminal) =>
-                        ValueListenableBuilder<core_proxy.InputProcessingState>(
+                        ValueListenableSelector<core_proxy.InputProcessingState, bool>(
                           valueListenable: inputProcessingStateListenable,
-                          builder: (context, state, _) {
-                            final hasVisibleStatus =
-                                (state.isProcessing &&
-                                    !inputProcessingStatusExcluded(state)) ||
-                                (hasRunningTerminal && !state.isProcessing);
+                          select: (state) =>
+                              (state.isProcessing &&
+                                  !inputProcessingStatusExcluded(state)) ||
+                              (hasRunningTerminal && !state.isProcessing),
+                          builder: (context, hasVisibleStatus) {
                             final statusLaneInset =
                                 _inputProcessingStatusLaneInset(
                                   themePreferenceSnapshot,
