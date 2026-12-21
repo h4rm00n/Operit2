@@ -6,6 +6,7 @@ export async function composeContext(request: { binding: Binding }): Promise<str
     const settings = await config();
     const sections: string[] = [];
     if (settings.prompt.trim() !== "") sections.push(settings.prompt);
+    sections.push("文件工具优先使用当前目录的相对路径或工具返回的完整路径。Android 共享存储在文件工具中用 /virtual/android/sdcard/，直接传 /sdcard/ 或 /storage/emulated/0/ 会指向旧插件数据。读取生成物前确认生成步骤已完成并使用实际输出路径。路径不确定时先列父目录，失败后根据原因修正，避免原样重复调用。");
     if (request.binding.workspace !== null) {
         const path = join(request.binding.workspace, "AGENTS.md");
         const file = await Tools.Files.exists(path);

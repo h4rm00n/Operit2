@@ -236,7 +236,7 @@ impl StandardFileSystemTools {
         let vfs = self.vfs();
         let existence = match vfs.fileExists(&path) {
             Ok(value) if value.exists && !value.isDirectory => value,
-            Ok(_) => return toolError(tool, String::new(), format!("Path is not a file: {path}")),
+            Ok(value) => return toolError(tool, String::new(), readPathError(&path, value.exists)),
             Err(error) => return toolError(tool, String::new(), error),
         };
         let page = if isSpecialFileType(&fileExtension(&path)) {
@@ -324,10 +324,7 @@ impl StandardFileSystemTools {
                     ),
                 }
             }
-            Ok(existence) if !existence.exists => {
-                toolError(tool, String::new(), format!("File does not exist: {path}"))
-            }
-            Ok(_) => toolError(tool, String::new(), format!("Path is not a file: {path}")),
+            Ok(value) => toolError(tool, String::new(), readPathError(&path, value.exists)),
             Err(error) => toolError(tool, String::new(), error),
         }
     }
@@ -583,7 +580,7 @@ impl StandardFileSystemTools {
             }
         };
         if !existence.exists || existence.isDirectory {
-            return toolError(tool, String::new(), format!("Path is not a file: {path}"));
+            return toolError(tool, String::new(), readPathError(&path, existence.exists));
         }
 
         let fileExt = fileExtension(&path);
@@ -1801,6 +1798,18 @@ fn positiveLineParameter(tool: &AITool, name: &str) -> Result<Option<usize>, Str
         value.parse::<usize>().ok().filter(|value| *value > 0)
             .ok_or_else(|| format!("{name} must be a positive integer"))
     }).transpose()
+}
+
+/// Called only for missing paths and directories.
+fn readPathError(path: &str, exists: bool) -> String {
+    if exists {
+        return format!("Path is a directory: {path}. Use list_files to select a file.");
+    }
+    let mut message = format!("File does not exist: {path}. Check the parent with list_files or confirm generation finished.");
+    if path.starts_with("/operitapp/data/extensions/device/plugins/data/") {
+        message.push_str(" This is plugin storage. For Android shared storage use /virtual/android/sdcard/.");
+    }
+    message
 }
 
 /// Parses the model's page arguments independently of the plugin's legacy range.
