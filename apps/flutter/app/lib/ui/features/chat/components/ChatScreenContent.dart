@@ -632,6 +632,10 @@ class ChatScreenContent extends StatelessWidget {
             visible:
                 state.isProcessing && !inputProcessingStatusExcluded(state),
             isSummarizing: state.tag == 'Summarizing',
+            isTerminalCommand:
+                state.tag == 'ExecutingTool' &&
+                state.toolName == 'super_admin:terminal',
+            chatId: currentChatId,
             status: inputProcessingStatusText(context.l10n, state),
             textStyle: textStyle,
           ),
