@@ -272,9 +272,12 @@ class ChatScreenContent extends StatelessWidget {
                                 IgnorePointer(
                                   ignoring: isPreparingChatSwitch,
                                   child: _StableChatTranscriptInsets(
-                                    child: _buildChatArea(
-                                      context,
-                                      bottomContentInset: statusLaneInset,
+                                    child: Opacity(
+                                      opacity: isPreparingChatSwitch ? 0 : 1,
+                                      child: _buildChatArea(
+                                        context,
+                                        bottomContentInset: statusLaneInset,
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -306,20 +309,34 @@ class ChatScreenContent extends StatelessWidget {
                                           ),
                                     ),
                                   ),
-                                // A real conversation switch can keep the old
-                                // transcript mounted until the target snapshot
-                                // arrives. Show the switch indicator regardless
-                                // of those old messages; history-window loads do
-                                // not set this flag.
-                                if (showChatSwitchLoading)
-                                  const Positioned.fill(
+                                // Keep the outgoing transcript mounted but hide
+                                // it while the target chat is being prepared.
+                                // The opaque surface prevents the previous chat
+                                // from showing through, while the delayed,
+                                // stable spinner avoids flashing on quick
+                                // switches. History-window loads never set this
+                                // switch state.
+                                if (isPreparingChatSwitch)
+                                  Positioned.fill(
                                     child: IgnorePointer(
-                                      child: M3LoadingPane(
-                                        key: ValueKey<String>(
-                                          'chat-switch-loading',
+                                      child: ColoredBox(
+                                        color: theme.scaffoldBackgroundColor,
+                                        child: AnimatedOpacity(
+                                          opacity: showChatSwitchLoading ? 1 : 0,
+                                          duration: const Duration(
+                                            milliseconds: 140,
+                                          ),
+                                          curve: Curves.easeOut,
+                                          child: const M3LoadingPane(
+                                            key: ValueKey<String>(
+                                              'chat-switch-loading',
+                                            ),
+                                            size: 64,
+                                            duration: Duration(
+                                              milliseconds: 1320,
+                                            ),
+                                          ),
                                         ),
-                                        size: 42,
-                                        duration: Duration(milliseconds: 1800),
                                       ),
                                     ),
                                   ),
