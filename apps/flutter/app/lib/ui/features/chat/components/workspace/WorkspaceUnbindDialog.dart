@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Confirms a workspace or folder detachment and keeps failures available for retry.
 class WorkspaceUnbindDialog extends StatefulWidget {
   /// Uses the selected folder name when detaching a folder from the workspace.
@@ -88,7 +90,7 @@ class _WorkspaceUnbindDialogState extends State<WorkspaceUnbindDialog> {
             child: _unbinding
                 ? const SizedBox.square(
                     dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: M3LoadingIndicator(strokeWidth: 2),
                   )
                 : Text(title),
           ),

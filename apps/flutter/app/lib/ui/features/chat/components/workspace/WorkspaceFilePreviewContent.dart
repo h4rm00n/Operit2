@@ -20,6 +20,8 @@ import 'html_preview/WorkspaceHtmlPreviewWidget.dart';
 import 'html_preview/WorkspaceHtmlPreviewServer.dart';
 import 'WorkspaceTabModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceFilePreviewContent extends StatelessWidget {
   /// Creates a file view with shared workspace read and write capabilities.
   const WorkspaceFilePreviewContent({
@@ -229,7 +231,7 @@ class _WorkspaceBytesPreviewState extends State<_WorkspaceBytesPreview> {
       builder: (context, snapshot) {
         final l10n = context.l10n;
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: M3LoadingIndicator());
         }
         if (snapshot.hasError) {
           return WorkspaceOpenOnlyPreviewBody(

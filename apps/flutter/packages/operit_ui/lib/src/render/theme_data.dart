@@ -9,7 +9,7 @@ import '../fonts/operit_font_weight.dart';
 ThemeData buildOperitThemeData(
   ColorScheme colorScheme,
   ThemePreferenceSnapshot themePreferenceSnapshot, {
-  required String fontFamily,
+  required String? fontFamily,
   required List<String> fontFamilyFallback,
 }) {
   final typography = Typography.material2021();

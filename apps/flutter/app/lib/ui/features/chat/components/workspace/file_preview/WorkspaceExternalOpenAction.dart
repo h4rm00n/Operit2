@@ -9,6 +9,8 @@ import '../../../../../../core/logging/ClientLogger.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../WorkspaceTabModels.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Shares the download/open lifecycle between file details and preview toolbars.
 class WorkspaceLocalFileAction extends StatelessWidget {
   const WorkspaceLocalFileAction({
@@ -49,7 +51,7 @@ class WorkspaceLocalFileAction extends StatelessWidget {
           final icon = busy
               ? const SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: M3LoadingIndicator(strokeWidth: 2),
                 )
               : Icon(
                   download ? Icons.download_outlined : Icons.open_in_new,

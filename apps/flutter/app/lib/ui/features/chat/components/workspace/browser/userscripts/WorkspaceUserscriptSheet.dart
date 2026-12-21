@@ -9,6 +9,8 @@ import 'WorkspaceUserscriptMetadataParser.dart';
 import 'WorkspaceUserscriptModels.dart';
 import 'WorkspaceUserscriptStore.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceUserscriptSheet extends StatefulWidget {
   const WorkspaceUserscriptSheet({
     super.key,
@@ -97,7 +99,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: M3LoadingIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.download_outlined),
                   ),
@@ -118,7 +120,7 @@ class _WorkspaceUserscriptSheetState extends State<WorkspaceUserscriptSheet> {
                         ? const SizedBox(
                             width: 18,
                             height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
+                            child: M3LoadingIndicator(strokeWidth: 2),
                           )
                         : const Icon(Icons.file_open_outlined),
                   ),
@@ -354,7 +356,7 @@ class _UserscriptItemActions extends StatelessWidget {
                 ? const SizedBox(
                     width: 16,
                     height: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: M3LoadingIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.system_update_alt, size: 18),
             visualDensity: VisualDensity.compact,
@@ -485,7 +487,7 @@ class _UserscriptMenuCommandSection extends StatelessWidget {
                   if (snapshot.connectionState != ConnectionState.done) {
                     return const Padding(
                       padding: EdgeInsets.only(bottom: 6),
-                      child: LinearProgressIndicator(),
+                      child: M3LoadingProgressBar(),
                     );
                   }
                   if (snapshot.hasError) {

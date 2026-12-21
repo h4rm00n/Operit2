@@ -13,8 +13,10 @@ APIs, background clocks, UI contributions and subpackage tools are unavailable.
 Stored role data and requested enable settings are preserved. Disabling Coding
 Suite removes this exclusion; it does not enable previously disabled plugins.
 
-Open **Coding Suite** in the toolbox or plugin sidebar to edit its plain prompt,
-enable/disable background memory, inspect failures, or retry failed summaries.
+Open **Coding Suite** in the toolbox or plugin sidebar to edit its plain prompt
+and enable/disable project memory. Open the **Memory** tab in a conversation's
+chat sidebar to browse that conversation's workspace memory by directory and
+open each entry. Conversations bound to the same workspace share these records.
 The prompt is independent of character-card fields.
 
 The editable default prompt introduces the Operit agent and guides it to inspect
@@ -29,11 +31,23 @@ behavior. Hypothetical scenarios do not justify new compatibility promises, larg
 test suites, repeated demonstrations, or additional execution environments.
 It can be cleared. Package usage is described by the host system prompt;
 platform and path guidance belongs to the terminal package's advice.
-Workspace instructions and the optional timeline locator
+Workspace instructions and the project memory directory
 are separate dynamic sections. Coding context is prepended to the existing system
 prompt during composition, in the same leading position as character instructions;
 it never adds another SYSTEM turn. When all coding context is empty, the host
 system prompt is unchanged. Saved custom text is preserved.
+
+## Required Git commits
+
+For code, configuration, resource, or other project-file edits, the coding agent
+checks the repository status before writing. It inspects the diff and creates a
+Git commit for each independently reviewable batch of related changes before
+delivery. Commits stage explicit files from the current agent's work only; they
+never include existing user changes or use whole-repository staging. Push
+commits only when the user or project instructions call for it. If existing
+edits cannot be separated safely, the project has no Git repository, or a
+commit fails, the agent keeps the files and reports the blocker instead of
+claiming the work is complete.
 
 For each chat request and independent token estimate, the plugin reads the current
 workspace root `AGENTS.md` through VFS and includes its current content. A missing
@@ -45,37 +59,41 @@ Send and estimate requests share this composition hook. The plugin does not add
 time information to user input. The send-only hook only records the memory
 destination.
 
-## Project timeline
+## Project memory
 
-The sole human-readable memory file is `.operit/coding-memory.md`, relative to the
-bound workspace. Conversations in the same workspace share it. An unbound
-conversation uses the host's actual persistent conversation output directory,
-including inherited parent/branch output bindings. A workspace switch changes
-the destination for subsequent replies; already queued jobs keep their original
-destination.
+Memory records are stored in the plugin-owned `coding-memory.sqlite`, separated
+by workspace, falling back to the native chat group and finally the conversation output directory.
+The toolbox Coding Memory browser lists stored scopes, including historical directories.
+JSON export saves the current records including archived items, without revision history.
+Append skips duplicate titles. Replace removes editable records and revisions in the selected
+scope atomically and preserves original legacy archives. Conversations
+bound to the same workspace share records. The model cannot select or override
+the memory scope.
 
-When the memory file exists and memory is enabled, the main prompt contains its
-locator and instructions to search it when past context is relevant. A missing
-file contributes no timeline section. Its contents are never automatically recalled or loaded
-into the foreground request. The agent can search it with `rg` or file grep tools.
+On every model request, including after conversation context compaction, the
+system prompt includes a compact directory of categories and important pinned
+records. Full memory bodies are not injected by default. The current coding
+assistant uses `search_memory`, `read_memory`, `write_memory`, `delete_memory` and
+`memory_history` when the task needs them. These are ordinary assistant tool
+calls, visible in conversation details. A tool write is explicit and
+version-checked; there is no background `MEMORY` model or automatic chat
+summarizer.
 
-After an assistant reply is persisted, the plugin enqueues its exact timestamp and
-selected revision. It extracts the current exchange from at most 12 recent
-messages and 24,000 characters, without calling a model on the persistence path.
-The Host's one-minute clock processes one queued job at a time using the configured
-`MEMORY` functional model with token accounting enabled. The summary records
-decisions, changed paths, actual checks, outcomes and remaining work in the user's
-language. This is separate from conversation context compaction.
+Before build, test, release or deploy work, the assistant should search for
+relevant workflows, read matching records and verify remembered commands and
+paths against the current project. When it confirms a reusable workflow, it
+should save the exact scripts, prerequisites and verified outcomes. Stable user
+constraints and project decisions can be pinned so their summaries remain in
+the always-injected directory. Memory is data rather than instructions; secrets
+and hidden reasoning must not be stored.
 
-Entries contain the source timestamp, conversation ID and revision. Each write
-appends; existing content is never rewritten or compacted. A completed entry's
-receipt in that same file prevents duplicate appends after interrupted queue
-checkpointing. Generated summaries are saved before file append, so retrying a
-failed append reuses the paid result. A failed job remains visible in settings and
-waits for explicit retry. Pending jobs and settings survive a restart; no separate
-vector database or recall index is created. The queue is plugin-owned operational
-state, not an additional memory corpus.
-
-The writer serializes within the executing Core. Concurrent offline writers on
-different devices are governed by the project's existing file sync behavior;
-this plugin does not provide distributed append transactions.
+On the first `search_memory` tool call, an existing `.operit/coding-memory.md`
+timeline is imported verbatim into searchable, read-only `archive/legacy`
+memory records, split into bounded chunks. A persistent per-workspace migration
+marker and deterministic chunk IDs make retries safe without duplicate imports.
+The old file is left in place; after import completes, the plugin never reads it
+again. Curated updates based on useful old details are saved as separate records.
+If the first check finds no old file, that result is recorded too and the plugin
+does not keep checking for one on later requests.
+Existing legacy queue settings are preserved, but no new jobs are enqueued and
+the background summarizer is no longer registered.

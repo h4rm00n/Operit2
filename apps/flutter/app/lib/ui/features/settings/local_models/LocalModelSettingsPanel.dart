@@ -1080,7 +1080,7 @@ class _LocalModelSettingsPanelState extends State<LocalModelSettingsPanel>
                     ],
                     ClipRRect(
                       borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
+                      child: M3LoadingProgressBar(
                         minHeight: 5,
                         value: installStatus.totalBytes == 0
                             ? (isBusy ? null : 0)
@@ -1703,9 +1703,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
                                 ? const SizedBox(
                                     width: 16,
                                     height: 16,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                                    child: M3LoadingIndicator(strokeWidth: 2),
                                   )
                                 : const Icon(
                                     Icons.download_for_offline_outlined,
@@ -1840,7 +1838,7 @@ class _LocalModelHubDialogState extends State<_LocalModelHubDialog> {
                       ? const SizedBox(
                           width: 16,
                           height: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: M3LoadingIndicator(strokeWidth: 2),
                         )
                       : Text(l10n.localModelsHubImport),
                 ),
@@ -2107,7 +2105,7 @@ class _LocalChatInferenceDialogState extends State<_LocalChatInferenceDialog> {
               ),
               if (_busy || _loading) ...<Widget>[
                 const SizedBox(height: 16),
-                const LinearProgressIndicator(),
+                const M3LoadingProgressBar(),
                 const SizedBox(height: 8),
                 Text(l10n.localModelsGenerating),
               ],

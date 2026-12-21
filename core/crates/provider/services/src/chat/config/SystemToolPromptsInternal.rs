@@ -84,7 +84,7 @@ fn internalToolCategoriesEnSource() -> Vec<SystemToolPromptCategory> {
                     "Get terminal platform info and supported terminal types.",
                     "",
                     vec![],
-                    "",
+                    "On Android, chroot runs a Linux rootfs as the Operit app UID with root capabilities cleared. The Android system shell runs in the Android host namespace and uses the configured shell/root transport. Use shell for scripts that require Android paths or host operations such as /system/bin/sh, cmd, su, unshare, or native chroot; use chroot for commands that should run inside the Linux rootfs.",
                     "",
                 ),
                 tool(
@@ -1353,7 +1353,7 @@ fn internalToolCategoriesCnSource() -> Vec<SystemToolPromptCategory> {
                     "获取终端平台信息和支持的终端类型。",
                     "",
                     vec![],
-                    "",
+                    "在 Android 上，chroot 会以 Operit 应用 UID 启动 Linux rootfs，并清除 root capabilities；Android 系统 shell 则在 Android 宿主命名空间运行，使用已配置的 shell/root 授权。需要 Android 路径或宿主操作的脚本（例如 /system/bin/sh、cmd、su、unshare、原生 chroot）使用 shell；需要在 Linux rootfs 内运行的命令使用 chroot。",
                     "",
                 ),
                 tool(

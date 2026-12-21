@@ -1,7 +1,11 @@
 // ignore_for_file: file_names
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
+import 'package:operit_ui/operit_ui.dart' show ThemePreferenceDefaults;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/host/AppToastController.dart';
@@ -24,6 +28,7 @@ import 'ChatLayoutMetrics.dart';
 import 'ChatMultiSelectBar.dart';
 import 'ChatScrollNavigator.dart';
 import 'MessageContextMenu.dart';
+import 'workspace/terminal/WorkspaceTerminalSessions.dart';
 import 'share/ChatShareImageGenerator.dart';
 import 'share/ChatShareImagePreviewDialog.dart';
 import 'style/input/agent/AgentChatInputSection.dart';
@@ -115,6 +120,7 @@ class ChatScreenContent extends StatelessWidget {
     required this.onDismissToast,
     required this.isMultiSelectMode,
     required this.isPreparingChatSwitch,
+    required this.showChatSwitchLoading,
     required this.voiceInput,
     this.selectedMessageTimestamps = const <int>{},
     this.showInput = true,
@@ -210,11 +216,20 @@ class ChatScreenContent extends StatelessWidget {
   final VoidCallback onDismissToast;
   final bool isMultiSelectMode;
   final bool isPreparingChatSwitch;
+  final bool showChatSwitchLoading;
   final ChatVoiceInputSession voiceInput;
   final Set<int> selectedMessageTimestamps;
 
   @override
   Widget build(BuildContext context) {
+    return _ChatKeyboardInsetBuilder(builder: _buildWithKeyboardInset);
+  }
+
+  Widget _buildWithKeyboardInset(
+    BuildContext context,
+    double keyboardBottomInset,
+    int keyboardLayoutRevision,
+  ) {
     final theme = Theme.of(context);
     final themePreferenceSnapshot = OperitTheme.of(
       context,
@@ -245,136 +260,198 @@ class ChatScreenContent extends StatelessWidget {
             child: Column(
               children: <Widget>[
                 Expanded(
-                  child:
-                      ValueListenableSelector<
-                        core_proxy.InputProcessingState,
-                        bool
-                      >(
-                        valueListenable: inputProcessingStateListenable,
-                        select: (state) =>
-                            state.isProcessing &&
-                            !inputProcessingStatusExcluded(state),
-                        builder: (context, hasVisibleStatus) {
-                          final statusLaneInset =
-                              _inputProcessingStatusLaneInset(
-                                themePreferenceSnapshot,
-                                hasVisibleStatus: hasVisibleStatus,
-                              );
-                          return ValueListenableBuilder<List<ChatUiMessage>>(
-                            valueListenable: messagesListenable,
-                            builder: (context, _, _) => Stack(
-                              fit: StackFit.expand,
-                              children: <Widget>[
-                                IgnorePointer(
-                                  ignoring: isPreparingChatSwitch,
-                                  child: Opacity(
-                                    opacity: isPreparingChatSwitch ? 0 : 1,
-                                    child: _buildChatArea(
-                                      context,
-                                      bottomContentInset: statusLaneInset,
-                                    ),
-                                  ),
-                                ),
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: NewChatIntroOverlay(
-                                      currentChatId: currentChatId,
-                                      isChatEmpty:
-                                          !loading &&
-                                          messages.isEmpty &&
-                                          errorMessage == null,
-                                      isSwitching:
-                                          loading || isPreparingChatSwitch,
-                                    ),
-                                  ),
-                                ),
-                                if (!isPreparingChatSwitch &&
-                                    statusLaneInset > 0)
-                                  Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    bottom: 0,
-                                    child: _buildInputProcessingStatusLane(
-                                      themePreferenceSnapshot,
-                                      textStyle: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: theme.colorScheme.onSurface
-                                                .withValues(alpha: 0.8),
-                                          ),
-                                    ),
-                                  ),
-                                if (isPreparingChatSwitch)
-                                  const M3LoadingPane(size: 42),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
-                ),
-                if (!isPreparingChatSwitch && toolPermissionRequests.isNotEmpty)
-                  Align(
-                    alignment: Alignment.bottomCenter,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        maxWidth:
-                            themePreferenceSnapshot.bubbleWideLayoutEnabled
-                            ? chatWideContentMaxWidth
-                            : chatContentMaxWidth,
-                      ),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: themePreferenceSnapshot.chatInputFloating
-                              ? 8
-                              : 0,
-                        ),
-                        child: ChatToolPermissionPanel(
-                          request: toolPermissionRequests.first,
-                          onRespond: onToolPermissionDecision,
-                        ),
-                      ),
-                    ),
-                  ),
-                // Keep the input subtree mounted during chat switches: tearing
-                // it down deactivates tooltip states whose global pointer
-                // routes then crash on ancestor lookups ("deactivated
-                // widget's ancestor"), matching the chat area treatment.
-                if (showInput || isMultiSelectMode)
-                  IgnorePointer(
-                    ignoring: isPreparingChatSwitch,
-                    child: Opacity(
-                      opacity: isPreparingChatSwitch ? 0 : 1,
-                      child: isMultiSelectMode
-                          ? ValueListenableBuilder<List<ChatUiMessage>>(
+                  child: _RunningTerminalSessionsBuilder(
+                    chatId: currentChatId,
+                    builder: (context, hasRunningTerminal) =>
+                        ValueListenableBuilder<core_proxy.InputProcessingState>(
+                          valueListenable: inputProcessingStateListenable,
+                          builder: (context, state, _) {
+                            final hasVisibleStatus =
+                                (state.isProcessing &&
+                                    !inputProcessingStatusExcluded(state)) ||
+                                (hasRunningTerminal && !state.isProcessing);
+                            final statusLaneInset =
+                                _inputProcessingStatusLaneInset(
+                                  themePreferenceSnapshot,
+                                  hasVisibleStatus: hasVisibleStatus,
+                                );
+                            return ValueListenableBuilder<List<ChatUiMessage>>(
                               valueListenable: messagesListenable,
-                              builder: (context, _, _) => ChatMultiSelectBar(
-                                selectedCount: selectedMessageTimestamps.length,
-                                allSelected:
-                                    _selectableMessageTimestamps.isNotEmpty &&
-                                    _selectableMessageTimestamps.length ==
-                                        selectedMessageTimestamps.length,
-                                onClose: onExitMultiSelectMode,
-                                onToggleSelectAll:
-                                    _selectableMessageTimestamps.isNotEmpty &&
-                                        _selectableMessageTimestamps.length ==
-                                            selectedMessageTimestamps.length
-                                    ? onClearMessageSelection
-                                    : onSelectAllMessages,
-                                onCopy: selectedMessageTimestamps.isEmpty
-                                    ? null
-                                    : () => _copySelectedMessages(context),
-                                onShareImage: selectedMessageTimestamps.isEmpty
-                                    ? null
-                                    : () => _generateShareImage(context),
-                                onDelete: selectedMessageTimestamps.isEmpty
-                                    ? null
-                                    : () => _confirmDeleteSelected(context),
+                              builder: (context, _, _) => Stack(
+                                fit: StackFit.expand,
+                                children: <Widget>[
+                                  IgnorePointer(
+                                    ignoring: isPreparingChatSwitch,
+                                    child: _StableChatTranscriptInsets(
+                                      child: Opacity(
+                                        opacity: isPreparingChatSwitch ? 0 : 1,
+                                        child: _buildChatArea(
+                                          context,
+                                          bottomContentInset: statusLaneInset,
+                                          keyboardBottomInset:
+                                              keyboardBottomInset,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned.fill(
+                                    child: IgnorePointer(
+                                      child: NewChatIntroOverlay(
+                                        currentChatId: currentChatId,
+                                        isChatEmpty:
+                                            !loading &&
+                                            messages.isEmpty &&
+                                            errorMessage == null,
+                                        isSwitching:
+                                            loading || isPreparingChatSwitch,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!isPreparingChatSwitch &&
+                                      !isMultiSelectMode &&
+                                      themePreferenceSnapshot
+                                          .showInputProcessingStatus)
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      child: _buildInputProcessingStatusLane(
+                                        themePreferenceSnapshot,
+                                        textStyle: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: theme.colorScheme.onSurface
+                                                  .withValues(alpha: 0.8),
+                                            ),
+                                        hasRunningTerminal: hasRunningTerminal,
+                                      ),
+                                    ),
+                                  // Keep the outgoing transcript mounted but hide
+                                  // it while the target chat is being prepared.
+                                  // The opaque surface prevents the previous chat
+                                  // from showing through, while the delayed,
+                                  // stable spinner avoids flashing on quick
+                                  // switches. History-window loads never set this
+                                  // switch state.
+                                  if (isPreparingChatSwitch)
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: ColoredBox(
+                                          color: theme.scaffoldBackgroundColor,
+                                          child: AnimatedOpacity(
+                                            opacity: showChatSwitchLoading
+                                                ? 1
+                                                : 0,
+                                            duration: const Duration(
+                                              milliseconds: 140,
+                                            ),
+                                            curve: Curves.easeOut,
+                                            child: const M3LoadingPane(
+                                              key: ValueKey<String>(
+                                                'chat-switch-loading',
+                                              ),
+                                              size: 64,
+                                              duration: Duration(
+                                                milliseconds: 2400,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
                               ),
-                            )
-                          : DrawerGestureExclusion(
-                              child: _buildChatInputSection(inputStyle),
-                            ),
-                    ),
+                            );
+                          },
+                        ),
                   ),
+                ),
+                _ChatKeyboardLift(
+                  keyboardInset: keyboardBottomInset,
+                  layoutRevision: keyboardLayoutRevision,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (!isPreparingChatSwitch &&
+                          toolPermissionRequests.isNotEmpty)
+                        Align(
+                          alignment: Alignment.bottomCenter,
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth:
+                                  themePreferenceSnapshot
+                                      .bubbleWideLayoutEnabled
+                                  ? chatWideContentMaxWidth
+                                  : chatContentMaxWidth,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal:
+                                    themePreferenceSnapshot.chatInputFloating
+                                    ? 8
+                                    : 0,
+                              ),
+                              child: ChatToolPermissionPanel(
+                                request: toolPermissionRequests.first,
+                                onRespond: onToolPermissionDecision,
+                              ),
+                            ),
+                          ),
+                        ),
+                      // Keep the input subtree mounted during chat switches:
+                      // tearing it down deactivates tooltip pointer routes.
+                      if (showInput || isMultiSelectMode)
+                        IgnorePointer(
+                          ignoring: isPreparingChatSwitch,
+                          child: isMultiSelectMode
+                              ? ValueListenableBuilder<List<ChatUiMessage>>(
+                                  valueListenable: messagesListenable,
+                                  builder: (context, _, _) =>
+                                      ChatMultiSelectBar(
+                                        selectedCount:
+                                            selectedMessageTimestamps.length,
+                                        allSelected:
+                                            _selectableMessageTimestamps
+                                                .isNotEmpty &&
+                                            _selectableMessageTimestamps
+                                                    .length ==
+                                                selectedMessageTimestamps
+                                                    .length,
+                                        onClose: onExitMultiSelectMode,
+                                        onToggleSelectAll:
+                                            _selectableMessageTimestamps
+                                                    .isNotEmpty &&
+                                                _selectableMessageTimestamps
+                                                        .length ==
+                                                    selectedMessageTimestamps
+                                                        .length
+                                            ? onClearMessageSelection
+                                            : onSelectAllMessages,
+                                        onCopy:
+                                            selectedMessageTimestamps.isEmpty
+                                            ? null
+                                            : () => _copySelectedMessages(
+                                                context,
+                                              ),
+                                        onShareImage:
+                                            selectedMessageTimestamps.isEmpty
+                                            ? null
+                                            : () =>
+                                                  _generateShareImage(context),
+                                        onDelete:
+                                            selectedMessageTimestamps.isEmpty
+                                            ? null
+                                            : () => _confirmDeleteSelected(
+                                                context,
+                                              ),
+                                      ),
+                                )
+                              : DrawerGestureExclusion(
+                                  child: _buildChatInputSection(inputStyle),
+                                ),
+                        ),
+                    ],
+                  ),
+                ),
               ],
             ),
           ),
@@ -497,6 +574,7 @@ class ChatScreenContent extends StatelessWidget {
   Widget _buildChatArea(
     BuildContext context, {
     required double bottomContentInset,
+    required double keyboardBottomInset,
   }) {
     return ChatArea(
       messages: messages,
@@ -541,6 +619,7 @@ class ChatScreenContent extends StatelessWidget {
       hasCustomBackground:
           backgroundUri != null && backgroundUri!.trim().isNotEmpty,
       bottomContentInset: bottomContentInset,
+      keyboardBottomInset: keyboardBottomInset,
     );
   }
 
@@ -562,6 +641,7 @@ class ChatScreenContent extends StatelessWidget {
   Widget _buildInputProcessingStatusLane(
     ThemePreferenceSnapshot snapshot, {
     required TextStyle? textStyle,
+    required bool hasRunningTerminal,
   }) {
     return Align(
       alignment: Alignment.bottomCenter,
@@ -575,8 +655,11 @@ class ChatScreenContent extends StatelessWidget {
           valueListenable: inputProcessingStateListenable,
           builder: (context, state, _) => InputProcessingStatusLane(
             visible:
-                state.isProcessing && !inputProcessingStatusExcluded(state),
+                (state.isProcessing && !inputProcessingStatusExcluded(state)) ||
+                (hasRunningTerminal && !state.isProcessing),
             isSummarizing: state.tag == 'Summarizing',
+            isBackgroundTerminal: hasRunningTerminal && !state.isProcessing,
+            chatId: currentChatId,
             status: inputProcessingStatusText(context.l10n, state),
             textStyle: textStyle,
           ),
@@ -702,7 +785,7 @@ class ChatScreenContent extends StatelessWidget {
               const SizedBox(
                 width: 22,
                 height: 22,
-                child: CircularProgressIndicator(strokeWidth: 2.5),
+                child: M3LoadingIndicator(strokeWidth: 2.5),
               ),
               const SizedBox(width: 14),
               Flexible(child: Text(l10n.chatShareImageGenerating)),
@@ -742,6 +825,275 @@ class ChatScreenContent extends StatelessWidget {
       );
     }
   }
+}
+
+/// Rechecks keyboard insets after metric changes and app resume.
+class _ChatKeyboardInsetBuilder extends StatefulWidget {
+  const _ChatKeyboardInsetBuilder({required this.builder});
+
+  final Widget Function(
+    BuildContext context,
+    double keyboardBottomInset,
+    int keyboardLayoutRevision,
+  )
+  builder;
+
+  @override
+  State<_ChatKeyboardInsetBuilder> createState() =>
+      _ChatKeyboardInsetBuilderState();
+}
+
+class _ChatKeyboardInsetBuilderState extends State<_ChatKeyboardInsetBuilder>
+    with WidgetsBindingObserver {
+  double _keyboardBottomInset = 0;
+  int _layoutRevision = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncKeyboardInset(notify: false);
+  }
+
+  @override
+  void didChangeMetrics() => _syncKeyboardInset();
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _syncKeyboardInset(force: true);
+    });
+  }
+
+  void _syncKeyboardInset({bool notify = true, bool force = false}) {
+    if (!mounted) return;
+    final nextInset = MediaQueryData.fromView(
+      View.of(context),
+    ).viewInsets.bottom;
+    if (nextInset == _keyboardBottomInset && !force) return;
+    if (notify) {
+      setState(() {
+        _keyboardBottomInset = nextInset;
+        if (force) _layoutRevision += 1;
+      });
+    } else {
+      _keyboardBottomInset = nextInset;
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _keyboardBottomInset, _layoutRevision);
+}
+
+/// Reserve keyboard space below the composer while the transcript resizes above it.
+class _ChatKeyboardLift extends StatelessWidget {
+  const _ChatKeyboardLift({
+    required this.keyboardInset,
+    required this.layoutRevision,
+    required this.child,
+  });
+
+  final double keyboardInset;
+  final int layoutRevision;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = OperitTheme.of(context).themePreferenceSnapshot;
+    final scheme = Theme.of(context).colorScheme;
+    final background = prefs.inputBackgroundColor;
+    final color = background != null
+        ? Color(background)
+        : prefs.inputStyle == ThemePreferenceDefaults.INPUT_STYLE_AGENT
+        ? scheme.surfaceContainer
+        : scheme.surface;
+    return _ComposerSurface(
+      inset: keyboardInset,
+      layoutRevision: layoutRevision,
+      fill: Color.alphaBlend(color, scheme.surface),
+      child: SizedBox(width: double.infinity, child: child),
+    );
+  }
+}
+
+class _ComposerSurface extends SingleChildRenderObjectWidget {
+  const _ComposerSurface({
+    required this.inset,
+    required this.layoutRevision,
+    required this.fill,
+    required super.child,
+  });
+
+  final double inset;
+  final int layoutRevision;
+  final Color fill;
+
+  @override
+  _RenderComposerSurface createRenderObject(BuildContext context) =>
+      _RenderComposerSurface(inset, layoutRevision, fill);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderComposerSurface renderObject,
+  ) {
+    renderObject.update(inset, layoutRevision, fill);
+  }
+}
+
+class _RenderComposerSurface extends RenderProxyBox {
+  _RenderComposerSurface(this._inset, this._layoutRevision, this._fill);
+
+  double _inset;
+  int _layoutRevision;
+  Color _fill;
+
+  void update(double inset, int layoutRevision, Color fill) {
+    if (_inset == inset && _layoutRevision == layoutRevision && _fill == fill) {
+      return;
+    }
+    _inset = inset;
+    _layoutRevision = layoutRevision;
+    _fill = fill;
+    markNeedsLayout();
+    markNeedsPaint();
+    markNeedsSemanticsUpdate();
+  }
+
+  @override
+  void performLayout() {
+    var childConstraints = constraints.loosen();
+    if (constraints.maxHeight.isFinite) {
+      final maxChildHeight = constraints.maxHeight - _inset;
+      childConstraints = childConstraints.copyWith(
+        maxHeight: maxChildHeight < 0 ? 0 : maxChildHeight,
+      );
+    }
+    child!.layout(childConstraints, parentUsesSize: true);
+    size = constraints.constrain(
+      Size(child!.size.width, child!.size.height + _inset),
+    );
+  }
+
+  @override
+  Rect get paintBounds => Offset.zero & size;
+
+  @override
+  Rect get semanticBounds => Offset.zero & child!.size;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    if (_inset > 0) {
+      context.canvas.drawRect(
+        Rect.fromLTWH(
+          offset.dx,
+          offset.dy + size.height - _inset,
+          size.width,
+          _inset,
+        ),
+        Paint()..color = _fill,
+      );
+    }
+    super.paint(context, offset);
+  }
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) {
+    if (!paintBounds.contains(position)) return false;
+    // The composer occupies this layout slot and also claims its keyboard gap.
+    child!.hitTest(result, position: position);
+    result.add(BoxHitTestEntry(this, position));
+    return true;
+  }
+}
+
+/// Prevents IME animation frames from invalidating the transcript subtree.
+class _StableChatTranscriptInsets extends StatelessWidget {
+  const _StableChatTranscriptInsets({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    return MediaQuery(
+      data: media.copyWith(
+        padding: media.padding.copyWith(bottom: 0),
+        viewInsets: EdgeInsets.zero,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Keeps the status lane aware of one-shot background commands after the AI turn ends.
+class _RunningTerminalSessionsBuilder extends StatefulWidget {
+  const _RunningTerminalSessionsBuilder({
+    required this.chatId,
+    required this.builder,
+  });
+
+  final String? chatId;
+  final Widget Function(BuildContext context, bool hasRunningTerminal) builder;
+
+  @override
+  State<_RunningTerminalSessionsBuilder> createState() =>
+      _RunningTerminalSessionsBuilderState();
+}
+
+class _RunningTerminalSessionsBuilderState
+    extends State<_RunningTerminalSessionsBuilder> {
+  StreamSubscription<List<WorkspaceTerminalSessionInfo>>? _subscription;
+  List<WorkspaceTerminalSessionInfo> _sessions =
+      const <WorkspaceTerminalSessionInfo>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = const WorkspaceTerminalSessions().watchSessions().listen(
+      (sessions) {
+        if (mounted) setState(() => _sessions = sessions);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Unable to follow active terminal sessions: $error');
+      },
+    );
+  }
+
+  bool get _hasRunningTerminal {
+    final chatId = widget.chatId?.trim();
+    if (chatId == null || chatId.isEmpty) return false;
+    final suffix = '_$chatId';
+    return _sessions.any(
+      (session) =>
+          session.commandRunning &&
+          session.sessionName.startsWith('super_admin_default_session_') &&
+          session.sessionName.endsWith(suffix),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _hasRunningTerminal);
 }
 
 /// Forwards chat toast events into the window-level corner notice stack.

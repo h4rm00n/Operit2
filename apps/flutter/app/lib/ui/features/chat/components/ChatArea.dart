@@ -3,6 +3,7 @@
 import 'package:operit2/l10n/AppLocalization.dart';
 
 import 'dart:async';
+import 'dart:collection';
 import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
@@ -77,6 +78,7 @@ class ChatArea extends StatefulWidget {
     required this.onToggleMessageSelection,
     required this.onRefreshRequested,
     required this.bottomContentInset,
+    required this.keyboardBottomInset,
     this.splitMarkdownContent,
     this.isMultiSelectMode = false,
     this.selectedMessageTimestamps = const <int>{},
@@ -120,6 +122,7 @@ class ChatArea extends StatefulWidget {
   final MessageTimestampSelectionAction onToggleMessageSelection;
   final Future<void> Function() onRefreshRequested;
   final double bottomContentInset;
+  final double keyboardBottomInset;
   final MarkdownCopySplitter? splitMarkdownContent;
   final bool isMultiSelectMode;
   final Set<int> selectedMessageTimestamps;
@@ -133,7 +136,14 @@ class _ChatAreaState extends State<ChatArea>
     with SingleTickerProviderStateMixin {
   final GlobalKey _viewportKey = GlobalKey();
   final Map<int, GlobalKey> _messageKeys = <int, GlobalKey>{};
+  final Map<int, _MountedChatMessageIndex> _mountedMessageIndices =
+      <int, _MountedChatMessageIndex>{};
   final Map<Key, ChatMessageExtent> _rowExtents = <Key, ChatMessageExtent>{};
+  List<ChatMessageExtent> _cachedRowExtents = const <ChatMessageExtent>[];
+  int _cachedExtentMessageCount = -1;
+  int? _cachedExtentFirstTimestamp;
+  int? _cachedExtentLastTimestamp;
+  bool? _cachedExtentHasStatusRow;
   final ValueNotifier<Map<int, ChatScrollMessageAnchor>>
   _messageAnchorsNotifier = ValueNotifier<Map<int, ChatScrollMessageAnchor>>(
     const <int, ChatScrollMessageAnchor>{},
@@ -143,6 +153,9 @@ class _ChatAreaState extends State<ChatArea>
   );
   final Map<int, _CachedMessageRow> _messageRowCache =
       <int, _CachedMessageRow>{};
+  final Map<String, GlobalKey> _liveMessageElementKeys = <String, GlobalKey>{};
+  final LinkedHashMap<String, _ParkedLiveMessageRow> _parkedLiveMessageRows =
+      LinkedHashMap<String, _ParkedLiveMessageRow>();
   late final ValueNotifier<bool> _chatBusyNotifier;
   late EmbeddedPluginSurfaceCatalog _messageContributions;
   late MessageTransformCache _messageTransforms;
@@ -153,6 +166,7 @@ class _ChatAreaState extends State<ChatArea>
   final Set<int> _activeUserScrollPointers = <int>{};
   bool _messageAnchorCollectionScheduled = false;
   double _viewportHeight = 0;
+  double? _keyboardStableViewportHeight;
   final ValueNotifier<double> _viewportHeightNotifier = ValueNotifier<double>(
     0,
   );
@@ -169,6 +183,7 @@ class _ChatAreaState extends State<ChatArea>
   int? _pendingJumpToMessageTimestamp;
   bool _pendingScrollToBottom = false;
   int _messageNavigationGeneration = 0;
+  int _chatGeneration = 0;
   int? _layoutAnchorTimestamp;
   bool _layoutAnchorAtBottom = false;
   double _leadingScrollExtent = 0;
@@ -242,7 +257,33 @@ class _ChatAreaState extends State<ChatArea>
   /// Builds the scrollable message area and its navigation overlay.
   @override
   Widget build(BuildContext context) {
-    return _buildTranscript(context);
+    final transcript = _buildTranscript(context);
+    final activeChatId = widget.currentChatId;
+    final parkedRows = _parkedLiveMessageRows.values
+        .where((row) {
+          if (row.chatId != activeChatId) return true;
+          return !widget.messages.any(
+            (message) =>
+                message.timestamp == row.timestamp &&
+                message.selectedVariantIndex == row.selectedVariantIndex &&
+                message.contentStream != null,
+          );
+        })
+        .toList(growable: false);
+    // Keep the transcript at the same tree depth as live rows come and go.
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        transcript,
+        for (final row in parkedRows)
+          Offstage(
+            child: TickerMode(
+              enabled: false,
+              child: _ChatAreaContentColumn(child: row.widget),
+            ),
+          ),
+      ],
+    );
   }
 
   /// Prepares nearby rows while keeping distant history unmounted.
@@ -270,12 +311,7 @@ class _ChatAreaState extends State<ChatArea>
       );
     }
 
-    final rowExtents = List<ChatMessageExtent>.generate(itemCount, (index) {
-      final key = _extentKeyForIndex(index);
-      final extent = _rowExtents.putIfAbsent(key, ChatMessageExtent.new);
-      extent.updateTrailingSpacing(index == itemCount - 1 ? 0 : 8);
-      return extent;
-    }, growable: false);
+    final rowExtents = _rowExtentsForBuild(itemCount);
     // Start at the tail instead of laying out from the oldest row and then
     // chasing an estimated maxScrollExtent. Those intermediate layouts mount
     // offscreen rows and start their Markdown requests before discarding them.
@@ -292,9 +328,16 @@ class _ChatAreaState extends State<ChatArea>
       }
       _layoutAnchorTimestamp ??= widget.messages.first.timestamp;
     }
-    final anchorIndex = widget.messages.indexWhere(
-      (message) => message.timestamp == _layoutAnchorTimestamp,
-    );
+    final anchorTimestamp = _layoutAnchorTimestamp;
+    final anchorIndex = anchorTimestamp == null
+        ? -1
+        : widget.messages.firstOrNull?.timestamp == anchorTimestamp
+        ? 0
+        : widget.messages.lastOrNull?.timestamp == anchorTimestamp
+        ? widget.messages.length - 1
+        : widget.messages.indexWhere(
+            (message) => message.timestamp == anchorTimestamp,
+          );
     final centerIndex = anchorIndex < 0 ? 0 : anchorIndex;
     _layoutOriginTopPadding = centerIndex == 0 ? 16 : 0;
     if (centerIndex == 0) _leadingScrollExtent = 0;
@@ -303,6 +346,7 @@ class _ChatAreaState extends State<ChatArea>
     // rebuild all visible rows on every animation frame.
     final viewport = Stack(
       key: _viewportKey,
+      clipBehavior: Clip.none,
       children: <Widget>[
         NotificationListener<SizeChangedLayoutNotification>(
           onNotification: _handleSizeChangedLayoutNotification,
@@ -347,11 +391,11 @@ class _ChatAreaState extends State<ChatArea>
                           0,
                         ),
                         sliver: ChatMessageSliverList(
-                          extents: rowExtents
-                              .take(centerIndex)
-                              .toList()
-                              .reversed
-                              .toList(),
+                          extents: _ChatMessageExtentListView(
+                            source: rowExtents,
+                            length: centerIndex,
+                            indexForView: (index) => centerIndex - index - 1,
+                          ),
                           preserveViewport: _shouldPreserveManualViewport,
                           onScrollExtentChanged: _recordLeadingScrollExtent,
                           itemBuilder: (context, index) =>
@@ -367,7 +411,11 @@ class _ChatAreaState extends State<ChatArea>
                         16 + widget.bottomContentInset,
                       ),
                       sliver: ChatMessageSliverList(
-                        extents: rowExtents.skip(centerIndex).toList(),
+                        extents: _ChatMessageExtentListView(
+                          source: rowExtents,
+                          length: itemCount - centerIndex,
+                          indexForView: (index) => centerIndex + index,
+                        ),
                         preserveViewport: _shouldPreserveManualViewport,
                         itemBuilder: (context, index) =>
                             _buildListRow(centerIndex + index, itemCount),
@@ -391,31 +439,61 @@ class _ChatAreaState extends State<ChatArea>
                     return ValueListenableBuilder<bool>(
                       valueListenable:
                           UserPreferencesManager.chatScrollNavigatorOnLeft,
-                      builder: (context, onLeft, _) => ChatScrollNavigator(
-                        onLeft: onLeft,
-                        messages: widget.messages,
-                        currentChatId: widget.currentChatId,
-                        scrollController: widget.scrollController,
-                        messageAnchors: _messageAnchorsNotifier,
-                        viewportHeight: viewportHeight,
-                        autoScrollToBottom: autoScrollToBottom,
-                        hasNewerDisplayHistory: widget.hasNewerDisplayHistory,
-                        messageNavigation: widget.messageNavigation,
-                        loadLocatorEntries: widget.loadLocatorEntries,
-                        onRequestLatestMessages:
-                            widget.onShowLatestDisplayWindow,
-                        onAutoScrollToBottomChanged:
-                            widget.onAutoScrollToBottomChanged,
-                        onJumpToMessageTimestamp: _jumpToMessageTimestamp,
-                        onJumpToMessage: _jumpToMessageIndex,
-                        onToggleFavoriteMessage: widget.onToggleFavoriteMessage,
-                        onRequestScrollToBottom: _scrollToBottomFromNavigator,
-                        showNavigatorChip: showNavigatorChip,
-                        onNavigatorChipHidden: () {
-                          _showNavigatorChipNotifier.value = false;
-                          _userScrollSessionActive = false;
-                        },
-                      ),
+                      builder: (context, onLeft, _) {
+                        final isKeyboardVisible =
+                            widget.keyboardBottomInset > 0;
+                        if (isKeyboardVisible &&
+                            _keyboardStableViewportHeight == null &&
+                            viewportHeight > 0) {
+                          _keyboardStableViewportHeight =
+                              viewportHeight + widget.keyboardBottomInset;
+                        }
+                        final railViewportHeight = isKeyboardVisible
+                            ? _keyboardStableViewportHeight ?? viewportHeight
+                            : viewportHeight;
+                        return IgnorePointer(
+                          ignoring: isKeyboardVisible,
+                          child: OverflowBox(
+                            alignment: Alignment.topCenter,
+                            minHeight: railViewportHeight,
+                            maxHeight: railViewportHeight,
+                            child: AnimatedOpacity(
+                              opacity: isKeyboardVisible ? 0 : 1,
+                              duration: const Duration(milliseconds: 160),
+                              curve: Curves.easeInOutCubic,
+                              child: ChatScrollNavigator(
+                                onLeft: onLeft,
+                                messages: widget.messages,
+                                currentChatId: widget.currentChatId,
+                                scrollController: widget.scrollController,
+                                messageAnchors: _messageAnchorsNotifier,
+                                viewportHeight: railViewportHeight,
+                                autoScrollToBottom: autoScrollToBottom,
+                                hasNewerDisplayHistory:
+                                    widget.hasNewerDisplayHistory,
+                                messageNavigation: widget.messageNavigation,
+                                loadLocatorEntries: widget.loadLocatorEntries,
+                                onRequestLatestMessages:
+                                    widget.onShowLatestDisplayWindow,
+                                onAutoScrollToBottomChanged:
+                                    widget.onAutoScrollToBottomChanged,
+                                onJumpToMessageTimestamp:
+                                    _jumpToMessageTimestamp,
+                                onJumpToMessage: _jumpToMessageIndex,
+                                onToggleFavoriteMessage:
+                                    widget.onToggleFavoriteMessage,
+                                onRequestScrollToBottom:
+                                    _scrollToBottomFromNavigator,
+                                showNavigatorChip: showNavigatorChip,
+                                onNavigatorChipHidden: () {
+                                  _showNavigatorChipNotifier.value = false;
+                                  _userScrollSessionActive = false;
+                                },
+                              ),
+                            ),
+                          ),
+                        );
+                      },
                     );
                   },
                 );
@@ -474,7 +552,16 @@ class _ChatAreaState extends State<ChatArea>
           child: _LiveBottomStreamSizeObserver(
             observesGrowth: observesLiveBottomGrowth,
             onSizeGrown: _scheduleBottomFollow,
-            child: _ChatAreaContentColumn(child: child),
+            child: index < widget.messages.length
+                ? _MountedChatMessageRow(
+                    timestamp: widget.messages[index].timestamp,
+                    index: index,
+                    generation: _chatGeneration,
+                    onMounted: _registerMountedMessage,
+                    onUnmounted: _unregisterMountedMessage,
+                    child: _ChatAreaContentColumn(child: child),
+                  )
+                : _ChatAreaContentColumn(child: child),
           ),
         ),
       ),
@@ -492,9 +579,12 @@ class _ChatAreaState extends State<ChatArea>
       notification.metrics.maxScrollExtent,
     );
     final viewportDimension = notification.metrics.viewportDimension;
-    _handleBottomStreamExtentChange(maxScrollExtentDelta);
+    final viewportResized = _scrollViewportDimension != viewportDimension;
+    if (!viewportResized) {
+      _handleBottomStreamExtentChange(maxScrollExtentDelta);
+    }
     _scheduleHistoryLoad(_historyLoadDirection);
-    if (_scrollViewportDimension != viewportDimension) {
+    if (viewportResized) {
       _scrollViewportDimension = viewportDimension;
       _scheduleViewportResizeUpdate();
       return false;
@@ -998,7 +1088,7 @@ class _ChatAreaState extends State<ChatArea>
     _pendingScrollToBottom = false;
   }
 
-  /// Collects render anchors for currently visible chat message rows.
+  /// Collects render anchors for message rows retained by the sliver.
   void _collectMessageAnchors() {
     final scroll = widget.scrollController;
     if (!scroll.hasClients ||
@@ -1012,9 +1102,11 @@ class _ChatAreaState extends State<ChatArea>
       return;
     }
     final anchors = <int, ChatScrollMessageAnchor>{};
-    for (var index = 0; index < widget.messages.length; index++) {
-      final message = widget.messages[index];
-      final key = _keyForMessage(message.timestamp);
+    for (final entry in _mountedMessageIndices.entries) {
+      final timestamp = entry.key;
+      final index = entry.value.index;
+      final key = _messageKeys[timestamp];
+      if (key == null) continue;
       final rowContext = key.currentContext;
       final rowBox = rowContext?.findRenderObject() as RenderBox?;
       if (rowBox == null || !rowBox.attached || !rowBox.hasSize) {
@@ -1024,8 +1116,8 @@ class _ChatAreaState extends State<ChatArea>
         final localTop = rowBox
             .localToGlobal(Offset.zero, ancestor: viewportBox)
             .dy;
-        anchors[message.timestamp] = ChatScrollMessageAnchor(
-          timestamp: message.timestamp,
+        anchors[timestamp] = ChatScrollMessageAnchor(
+          timestamp: timestamp,
           index: index,
           key: key,
           absoluteTopPx: scroll.offset + localTop,
@@ -1037,6 +1129,48 @@ class _ChatAreaState extends State<ChatArea>
       }
     }
     _messageAnchorsNotifier.value = anchors;
+  }
+
+  /// Reuses row measurements until transcript rows or the status tail change.
+  List<ChatMessageExtent> _rowExtentsForBuild(int itemCount) {
+    final messages = widget.messages;
+    final hasStatusRow = itemCount > messages.length;
+    if (_cachedExtentMessageCount == messages.length &&
+        _cachedExtentFirstTimestamp == messages.firstOrNull?.timestamp &&
+        _cachedExtentLastTimestamp == messages.lastOrNull?.timestamp &&
+        _cachedExtentHasStatusRow == hasStatusRow &&
+        _cachedRowExtents.length == itemCount) {
+      return _cachedRowExtents;
+    }
+
+    final extents = List<ChatMessageExtent>.generate(itemCount, (index) {
+      final key = _extentKeyForIndex(index);
+      final extent = _rowExtents.putIfAbsent(key, ChatMessageExtent.new);
+      extent.updateTrailingSpacing(index == itemCount - 1 ? 0 : 8);
+      return extent;
+    }, growable: false);
+    _cachedRowExtents = extents;
+    _cachedExtentMessageCount = messages.length;
+    _cachedExtentFirstTimestamp = messages.firstOrNull?.timestamp;
+    _cachedExtentLastTimestamp = messages.lastOrNull?.timestamp;
+    _cachedExtentHasStatusRow = hasStatusRow;
+    return extents;
+  }
+
+  /// Tracks mounted transcript rows so scrolling never probes the whole history.
+  void _registerMountedMessage(int timestamp, int index, int generation) {
+    _mountedMessageIndices[timestamp] = _MountedChatMessageIndex(
+      index: index,
+      generation: generation,
+    );
+  }
+
+  /// Removes a row registration only if it still owns its recorded index.
+  void _unregisterMountedMessage(int timestamp, int index, int generation) {
+    final mounted = _mountedMessageIndices[timestamp];
+    if (mounted?.index == index && mounted?.generation == generation) {
+      _mountedMessageIndices.remove(timestamp);
+    }
   }
 
   /// Returns the persistent render key for one message identity.
@@ -1064,7 +1198,20 @@ class _ChatAreaState extends State<ChatArea>
   @override
   void didUpdateWidget(ChatArea oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.clients.bridge != widget.clients.bridge) {
+    final wasKeyboardVisible = oldWidget.keyboardBottomInset > 0;
+    final isKeyboardVisible = widget.keyboardBottomInset > 0;
+    if (!wasKeyboardVisible && isKeyboardVisible) {
+      _keyboardStableViewportHeight = _viewportHeight > 0
+          ? _viewportHeight
+          : null;
+    } else if (wasKeyboardVisible && !isKeyboardVisible) {
+      _keyboardStableViewportHeight = null;
+    }
+    _pruneCompletedParkedRows(widget.messages);
+    final bridgeChanged = oldWidget.clients.bridge != widget.clients.bridge;
+    if (bridgeChanged) {
+      _parkedLiveMessageRows.clear();
+      _liveMessageElementKeys.clear();
       _messageTransforms.dispose();
       _messageTransforms = MessageTransformCache(widget.clients);
       _messageRowCache.clear();
@@ -1074,10 +1221,33 @@ class _ChatAreaState extends State<ChatArea>
     _chatBusyNotifier.value = widget.isLoading;
     _layoutScrollController.delegate = widget.scrollController;
     final chatChanged = oldWidget.currentChatId != widget.currentChatId;
-    if (oldWidget.fileDirectory != widget.fileDirectory) {
+    // On a switch the old live element must be parked before clearing the cache.
+    if (!chatChanged && oldWidget.fileDirectory != widget.fileDirectory) {
       _messageRowCache.clear();
     }
     if (chatChanged) {
+      final oldChatId = oldWidget.currentChatId;
+      final activeMessage = oldWidget.messages.lastWhereOrNull(
+        (message) => message.sender == 'ai' && message.contentStream != null,
+      );
+      if (oldChatId != null && activeMessage != null) {
+        final cached = _messageRowCache[activeMessage.timestamp];
+        if (cached?.chatId == oldChatId && cached?.isStreaming == true) {
+          final identity = _liveMessageRowIdentity(
+            oldChatId,
+            activeMessage.timestamp,
+            activeMessage.selectedVariantIndex,
+          );
+          _parkedLiveMessageRows.remove(identity);
+          _parkedLiveMessageRows[identity] = _ParkedLiveMessageRow(
+            chatId: oldChatId,
+            timestamp: activeMessage.timestamp,
+            selectedVariantIndex: activeMessage.selectedVariantIndex,
+            widget: cached!.widget,
+          );
+        }
+      }
+      _chatGeneration++;
       _historyLoadDirection = ScrollDirection.idle;
       _historyLoadRequest = null;
       _requestedOlderBoundary = null;
@@ -1085,6 +1255,7 @@ class _ChatAreaState extends State<ChatArea>
       _stopBottomFollow();
       _lastScrollMaxExtent = null;
       _messageKeys.clear();
+      _mountedMessageIndices.clear();
       _messageRowCache.clear();
       _disposeRowExtents();
       _messageAnchorsNotifier.value = const <int, ChatScrollMessageAnchor>{};
@@ -1107,7 +1278,8 @@ class _ChatAreaState extends State<ChatArea>
             widget.messages.firstOrNull?.timestamp ||
         oldWidget.messages.lastOrNull?.timestamp !=
             widget.messages.lastOrNull?.timestamp;
-    if (_layoutAnchorTimestamp != null &&
+    if (messagesChanged &&
+        _layoutAnchorTimestamp != null &&
         !widget.messages.any(
           (message) => message.timestamp == _layoutAnchorTimestamp,
         )) {
@@ -1129,15 +1301,38 @@ class _ChatAreaState extends State<ChatArea>
       _scheduleHistoryLoad(_historyLoadDirection);
       _scheduleMessageAnchorCollection();
     }
-    final timestamps = widget.messages
-        .map((message) => message.timestamp)
-        .toSet();
-    _messageKeys.removeWhere(
-      (timestamp, key) => !timestamps.contains(timestamp),
-    );
-    _messageRowCache.removeWhere(
-      (timestamp, row) => !timestamps.contains(timestamp),
-    );
+    if (messagesChanged) {
+      final timestamps = widget.messages
+          .map((message) => message.timestamp)
+          .toSet();
+      _messageKeys.removeWhere(
+        (timestamp, key) => !timestamps.contains(timestamp),
+      );
+      _messageRowCache.removeWhere(
+        (timestamp, row) => !timestamps.contains(timestamp),
+      );
+    }
+  }
+
+  /// Releases retained rows once their persisted message no longer streams.
+  void _pruneCompletedParkedRows(List<ChatUiMessage> messages) {
+    _liveMessageElementKeys.removeWhere((identity, key) =>
+        key.currentContext == null && !_parkedLiveMessageRows.containsKey(identity));
+    if (_parkedLiveMessageRows.isEmpty) return;
+    final messageByTimestamp = <int, ChatUiMessage>{
+      for (final message in messages) message.timestamp: message,
+    };
+    _parkedLiveMessageRows.removeWhere((_, row) {
+      if (row.chatId != widget.currentChatId) return false;
+      if (!widget.isLoading && !widget.isLoadingDisplayWindow &&
+          messages.isNotEmpty && !messageByTimestamp.containsKey(row.timestamp)) {
+        return true;
+      }
+      final message = messageByTimestamp[row.timestamp];
+      return message != null &&
+          (message.contentStream == null ||
+              message.selectedVariantIndex != row.selectedVariantIndex);
+    });
   }
 
   /// Releases measurements after their old row render trees have detached.
@@ -1156,6 +1351,11 @@ class _ChatAreaState extends State<ChatArea>
   void _disposeRowExtents() {
     _releaseRowExtents(_rowExtents.values.toList());
     _rowExtents.clear();
+    _cachedRowExtents = const <ChatMessageExtent>[];
+    _cachedExtentMessageCount = -1;
+    _cachedExtentFirstTimestamp = null;
+    _cachedExtentLastTimestamp = null;
+    _cachedExtentHasStatusRow = null;
   }
 
   /// Releases timers, cached rows, and navigation state.
@@ -1173,6 +1373,7 @@ class _ChatAreaState extends State<ChatArea>
     _showNavigatorChipNotifier.dispose();
     _chatBusyNotifier.dispose();
     _messageKeys.clear();
+    _mountedMessageIndices.clear();
     _messageRowCache.clear();
     _disposeRowExtents();
     super.dispose();
@@ -1267,21 +1468,23 @@ class _ChatAreaState extends State<ChatArea>
         ],
       ),
     );
+    // Offstage builders must keep the originating chat identity.
+    final menuKey = ValueKey<String>('menu-${_messageWidgetKey(message)}');
     final row = selectionMode
         ? GestureDetector(
             behavior: HitTestBehavior.translucent,
             onTap: () => widget.onToggleMessageSelection(message.timestamp),
             child: messageContent,
           )
-        : widget.currentChatId == null
+        : currentChatId == null
         ? messageContent
         : ValueListenableBuilder<bool>(
             valueListenable: _chatBusyNotifier,
             child: messageContent,
             builder: (context, isChatBusy, child) => MessageContextMenu(
-              key: ValueKey<String>('menu-${_messageWidgetKey(message)}'),
+              key: menuKey,
               message: message,
-              chatId: widget.currentChatId!,
+              chatId: currentChatId,
               messageIndex: messageIndex,
               clients: widget.clients,
               packageManager: widget.packageManager,
@@ -1303,6 +1506,30 @@ class _ChatAreaState extends State<ChatArea>
               child: child!,
             ),
           );
+    final liveRow = isStreaming && currentChatId != null
+        ? KeyedSubtree(
+            key: _liveMessageElementKeys.putIfAbsent(
+              _liveMessageRowIdentity(
+                currentChatId,
+                message.timestamp,
+                message.selectedVariantIndex,
+              ),
+              () => GlobalKey(
+                debugLabel: 'live-chat-message-${message.timestamp}',
+              ),
+            ),
+            child: row,
+          )
+        : row;
+    if (isStreaming && currentChatId != null) {
+      _parkedLiveMessageRows.remove(
+        _liveMessageRowIdentity(
+          currentChatId,
+          message.timestamp,
+          message.selectedVariantIndex,
+        ),
+      );
+    }
     _messageRowCache[message.timestamp] = _CachedMessageRow(
       index: messageIndex,
       depthAnchor: widget.messages.lastOrNull?.timestamp,
@@ -1315,10 +1542,14 @@ class _ChatAreaState extends State<ChatArea>
       themePreferenceSnapshot: themePreferenceSnapshot,
       messageThemeColors: messageThemeColors,
       chatId: widget.currentChatId,
-      widget: row,
+      widget: liveRow,
     );
-    return row;
+    return liveRow;
   }
+
+  /// Names a live row across chat switches without sharing element identity.
+  String _liveMessageRowIdentity(String chatId, int timestamp, int variant) =>
+      '$chatId::$timestamp::$variant';
 
   /// Builds an element identity that cannot be shared by different chats.
   String _messageWidgetKey(ChatUiMessage message) {
@@ -1712,6 +1943,21 @@ class _CachedMessageRow {
   final Widget widget;
 }
 
+/// Keeps one active response row mounted while another chat is visible.
+class _ParkedLiveMessageRow {
+  const _ParkedLiveMessageRow({
+    required this.chatId,
+    required this.timestamp,
+    required this.selectedVariantIndex,
+    required this.widget,
+  });
+
+  final String chatId;
+  final int timestamp;
+  final int selectedVariantIndex;
+  final Widget widget;
+}
+
 /// Reports whether one cached message row can be reused unchanged.
 bool _sameMessageForRender(ChatUiMessage left, ChatUiMessage right) {
   final contentStreamSame = identical(left.contentStream, right.contentStream);
@@ -1859,6 +2105,102 @@ class _LiveBottomStreamSizeRenderObject extends RenderProxyBox {
       _onSizeGrown(heightDelta);
     });
   }
+}
+
+/// Presents a stable extent list without allocating sublists on every rebuild.
+class _ChatMessageExtentListView extends ListBase<ChatMessageExtent> {
+  _ChatMessageExtentListView({
+    required this.source,
+    required int length,
+    required this.indexForView,
+  }) : _length = length;
+
+  final List<ChatMessageExtent> source;
+  final int _length;
+  @override
+  int get length => _length;
+  final int Function(int index) indexForView;
+
+  @override
+  ChatMessageExtent operator [](int index) {
+    RangeError.checkValidIndex(index, this, 'index');
+    return source[indexForView(index)];
+  }
+
+  @override
+  void operator []=(int index, ChatMessageExtent value) {
+    throw UnsupportedError('Chat message extent views are immutable');
+  }
+
+  @override
+  set length(int value) {
+    throw UnsupportedError('Chat message extent views are immutable');
+  }
+}
+
+class _MountedChatMessageIndex {
+  const _MountedChatMessageIndex({
+    required this.index,
+    required this.generation,
+  });
+
+  final int index;
+  final int generation;
+}
+
+/// Registers only rows retained by the sliver's viewport and cache extent.
+class _MountedChatMessageRow extends StatefulWidget {
+  const _MountedChatMessageRow({
+    required this.timestamp,
+    required this.index,
+    required this.generation,
+    required this.onMounted,
+    required this.onUnmounted,
+    required this.child,
+  });
+
+  final int timestamp;
+  final int index;
+  final int generation;
+  final void Function(int timestamp, int index, int generation) onMounted;
+  final void Function(int timestamp, int index, int generation) onUnmounted;
+  final Widget child;
+
+  @override
+  State<_MountedChatMessageRow> createState() => _MountedChatMessageRowState();
+}
+
+class _MountedChatMessageRowState extends State<_MountedChatMessageRow> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onMounted(widget.timestamp, widget.index, widget.generation);
+  }
+
+  @override
+  void didUpdateWidget(covariant _MountedChatMessageRow oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.timestamp == widget.timestamp &&
+        oldWidget.index == widget.index &&
+        oldWidget.generation == widget.generation) {
+      return;
+    }
+    oldWidget.onUnmounted(
+      oldWidget.timestamp,
+      oldWidget.index,
+      oldWidget.generation,
+    );
+    widget.onMounted(widget.timestamp, widget.index, widget.generation);
+  }
+
+  @override
+  void dispose() {
+    widget.onUnmounted(widget.timestamp, widget.index, widget.generation);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _EmptyChatArea extends StatelessWidget {

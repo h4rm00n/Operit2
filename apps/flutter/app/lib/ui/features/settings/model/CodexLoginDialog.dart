@@ -10,6 +10,8 @@ import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import 'package:operit2/l10n/AppLocalization.dart';
 import 'CodexLoginCallback.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Signs in to ChatGPT Codex through the browser callback or a device code.
 Future<core_proxy.CodexLoginResult?> showCodexLoginDialog({
   required BuildContext context,
@@ -226,7 +228,7 @@ class _CodexLoginDialogState extends State<CodexLoginDialog> {
             ],
             if (_busy) ...<Widget>[
               const SizedBox(height: 16),
-              const LinearProgressIndicator(),
+              const M3LoadingProgressBar(),
               const SizedBox(height: 8),
               Text(l10n.settingsModelCodexWaiting),
             ],

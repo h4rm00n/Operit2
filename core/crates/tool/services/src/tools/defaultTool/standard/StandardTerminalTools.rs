@@ -55,19 +55,19 @@ impl StandardTerminalTools {
         if requestedType.is_some() && requestedProfile.is_some() {
             return Err(HostError::new("Specify profileId or terminalType, not both"));
         }
-        if let Some(kind) = requestedType {
-            let info = host.terminalInfo()?;
-            let entry = info.types.into_iter().find(|entry| entry.terminalType == kind)
-                .ok_or_else(|| HostError::new("Terminal interpreter is not registered"))?;
-            if !entry.available { return Err(HostError::new("Terminal interpreter is unavailable")); }
-            Ok((entry.terminal, kind.to_string(), name.to_string()))
+        let settings = host.terminalProfileSettings()?;
+        let id = requestedProfile.unwrap_or(&settings.defaultProfileId);
+        let profile = if let Some(kind) = requestedType {
+            // A host capability is not necessarily a configured terminal.
+            settings.profiles.iter()
+                .filter(|profile| profile.terminalType == kind)
+                .min_by_key(|profile| profile.id != settings.defaultProfileId)
+                .ok_or_else(|| HostError::new("Terminal interpreter is not configured"))?
         } else {
-            let settings = host.terminalProfileSettings()?;
-            let id = requestedProfile.unwrap_or(&settings.defaultProfileId);
-            let profile = settings.profiles.into_iter().find(|profile| profile.id == id)
-                .ok_or_else(|| HostError::new(format!("Terminal profile is not registered: {id}")))?;
-            Ok((format!("profile:{}", profile.id), profile.terminalType, format!("{name}_profile_{}", profile.id)))
-        }
+            settings.profiles.iter().find(|profile| profile.id == id)
+                .ok_or_else(|| HostError::new(format!("Terminal profile is not registered: {id}")))?
+        };
+        Ok((format!("profile:{}", profile.id), profile.terminalType.clone(), format!("{name}_profile_{}", profile.id)))
     }
 
     /// Resolves aliases and IDs against the same snapshot for both the requested path and every root.
@@ -110,7 +110,21 @@ impl StandardTerminalTools {
             self.filesystem.as_ref().ok_or_else(|| HostError::new("Workspace VFS is not configured for terminal tools"))?
                 .terminalWorkspace(host, &terminal, &terminalType, path, primary)
         };
-        let base = self.fileDirectory()?;
+        use operit_tools::tools::ToolPermissionSystem::{AiPermissionMode, ToolPermissionSystem};
+        let fullAccess = self.storage.as_ref().is_some_and(|storage| {
+            matches!(ToolPermissionSystem::withStorage(storage.clone()).getAiPermissionMode(),
+                Ok(AiPermissionMode::Full))
+        });
+        // Native absolute paths belong to the selected shell's own filesystem.
+        if fullAccess && cfg!(target_os = "android") {
+            if let Some(path) = cwd.filter(|path| path.starts_with('/') && !path.starts_with("/virtual/")) {
+                return host.openTerminalSession(&operit_host_api::TerminalSessionRequest {
+                    fullAccess, sessionName, terminal, terminalType, workingDir: Some(path.into()),
+                    remoteDirectory: None, workspaceDirectories: Vec::new(), command,
+                });
+            }
+        }
+        let base = self.sessionDirectory(fullAccess)?;
         let context = ToolExecutionManager::currentToolRuntimeContext();
         let folders = context.as_ref().map_or(&[][..], |context| context.workspaceFolders.as_slice());
         let requested = cwd.or_else(|| base.as_ref().map(|_| "."));
@@ -139,6 +153,7 @@ impl StandardTerminalTools {
             if let Ok((_, Some(native))) = resolve(folder, false) { mounts.insert(native); }
         }
         host.openTerminalSession(&operit_host_api::TerminalSessionRequest {
+            fullAccess,
             sessionName, terminal, terminalType, workingDir, remoteDirectory, workspaceDirectories: mounts.into_iter().collect(), command,
         })
     }
@@ -213,13 +228,17 @@ impl StandardTerminalTools {
     }
 
     fn fileDirectory(&self) -> HostResult<Option<String>> {
+        self.sessionDirectory(false)
+    }
+
+    fn sessionDirectory(&self, allowHome: bool) -> HostResult<Option<String>> {
         let Some(context) = ToolExecutionManager::currentToolRuntimeContext() else { return Ok(None); };
         let directory = if let Some(storage) = &self.storage {
             context.fileDirectory(storage.clone()).map_err(HostError::new)?
         } else {
             context.workspacePath.clone().filter(|p| !p.trim().is_empty())
         };
-        if directory.is_none() && context.callerChatId.is_some() {
+        if !allowHome && directory.is_none() && context.callerChatId.is_some() {
             return Err(HostError::new(
                 "Current chat file directory is unavailable; cannot start a terminal in the home directory",
             ));
@@ -258,6 +277,13 @@ impl StandardTerminalTools {
                     terminal: terminalImplementation(&profile.terminal)?, terminalType: terminalType(&profile.terminalType)?,
                 })
             }).collect::<HostResult<Vec<_>>>()?;
+            // Keep legacy type listings consistent with the user-managed profiles.
+            result.types = result.profiles.iter().map(|profile| TerminalTypeInfoData {
+                terminal: profile.terminal.clone(),
+                terminalType: profile.terminalType.clone(),
+                available: profile.available,
+                description: profile.name.clone(),
+            }).collect();
             Ok(result)
         }) {
             Ok(data) => toolSuccessData(tool, ToolResultData::TerminalInfoResultData(data)),

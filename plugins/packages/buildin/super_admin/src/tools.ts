@@ -2,6 +2,7 @@ import { manageSessions } from "./sessions";
 import { TerminalProgress } from "./progress";
 
 type TerminalParams = {
+    worker_status_file?: string;
     command?: string;
     profileId?: string;
     cwd?: string;
@@ -71,8 +72,8 @@ type PersistedTerminalOutput = {
             "tools": [{
                 "name": "platform_paths", "advice": true, "parameters": [],
                 "description": {
-                    "zh": "当前为 Android。文件工具中 /virtual/android/root/... 对应系统 /...，/virtual/android/sdcard/... 对应共享存储 /sdcard/...。/virtual/android/documents/<id>/... 是已授权的 SAF 文档树，可用文件工具访问，不能作为终端物理路径。系统 Shell、PRoot/chroot 发行版和 Termux 各有自己的根目录与权限；所选配置由环境信息给出，Host 负责工作目录映射，不要混用各自的 /root、/home、/data 路径。",
-                    "en": "Current platform: Android. File-tool /virtual/android/root/... maps to system /...; /virtual/android/sdcard/... maps to shared storage /sdcard/.... /virtual/android/documents/<id>/... is an authorized SAF document tree for file tools, not a physical terminal path. System shell, PRoot/chroot distributions and Termux have distinct roots and permissions. Environment context identifies the selected profile; the Host maps its working directory. Do not mix their /root, /home or /data paths."
+                    "zh": "当前为 Android。文件工具中 /virtual/android/root/... 对应系统 /...，/virtual/android/sdcard/... 对应共享存储 /sdcard/...。/virtual/android/documents/<id>/... 是已授权的 SAF 文档树，可用文件工具访问，不能作为终端物理路径。仅使用 list_terminals 中可用的配置，各终端有自己的根目录与权限；所选配置由环境信息给出，Host 负责工作目录映射，不要混用各自的 /root、/home、/data 路径。",
+                    "en": "Current platform: Android. File-tool /virtual/android/root/... maps to system /...; /virtual/android/sdcard/... maps to shared storage /sdcard/.... /virtual/android/documents/<id>/... is an authorized SAF document tree for file tools, not a physical terminal path. Use only available profiles from list_terminals. Each has distinct roots and permissions. Environment context identifies the selected profile; the Host maps its working directory. Do not mix their /root, /home or /data paths."
                 }
             }]
         },
@@ -111,8 +112,8 @@ type PersistedTerminalOutput = {
         {
             "name": "usage_advice", "advice": true, "parameters": [],
             "description": {
-                "zh": "用 profileId 选终端。cwd 只选启动目录，命令和脚本按进程当前目录解析相对路径。",
-                "en": "Select a terminal with profileId. cwd selects the initial directory. Commands and scripts resolve paths from the process's current directory."
+                "zh": "用户指定终端时先查 list_terminals，使用匹配的实际 profileId，不猜 ID，不因命令失败擅自切换终端。cwd 只选启动目录，命令和脚本按进程当前目录解析相对路径。",
+                "en": "For a requested terminal use its exact profileId from list_terminals. Never guess IDs or switch terminals on failure. cwd selects the initial directory. Commands and scripts resolve paths from the process's current directory."
             }
         },
         {
@@ -141,8 +142,8 @@ type PersistedTerminalOutput = {
                 "targetParameter": "command"
             },
             "description": {
-                "zh": "一次性执行脚本，结束后自动关闭。返回 running 时用 execution_id 调用 package_wait。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
-                "en": "Run a script once and close on completion. If running, pass execution_id to package_wait. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
+                "zh": "项目命令首选。传 command，可选 cwd、profileId，默认使用已选终端。20 秒内完成就直接返回输出及 exitCode，超长输出附 output_saved_to。超过等待时间会转到后台，AI 可结束当前轮；命令结束后宿主自动把完整结果送回同一对话并续接任务，不要对该命令调用 package_wait 或重跑。结束后自动关闭。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
+                "en": "Preferred for commands. Pass command, optional cwd and profileId. Commands finishing within 20 seconds return output and exitCode directly, with output_saved_to for long output. Longer commands continue in the background; the AI can finish its turn and the host sends the final result back to the same chat to resume the task. Do not call package_wait or rerun that command. Closes on completion. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
             },
             "parameters": [
                 {
@@ -154,7 +155,8 @@ type PersistedTerminalOutput = {
                     "type": "string",
                     "required": true
                 },
-                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "工作区相对路径或节点://目录，默认 .。启动后该目录就是 .。", "en": "Workspace-relative path or node://folder (default .). The process starts there as ." } },
+                { "name": "worker_status_file", "type": "string", "required": false, "description": {"zh":"仅用于自行脱离的 POSIX 编译脚本。传原子更新的状态文件路径（如 _build/runtime/current-task），每行 key=value，须有 pid 和 status，等待新 Worker 的 success/failed/interrupted/timeout。","en":"Detached POSIX builds only. Atomic key=value status file with pid and status, e.g. _build/runtime/current-task. Wait for a new worker's success/failed/interrupted/timeout."} },
+                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "Android 完整权限支持终端内绝对路径。工作区相对路径或节点://目录，默认 .。启动后该目录就是 .。", "en": "Android Full access also accepts native absolute paths. Workspace-relative path or node://folder (default .). The process starts there as ." } },
                 {
                     "name": "profileId",
                     "description": {
@@ -180,7 +182,7 @@ type PersistedTerminalOutput = {
                 "en": "Open a persistent shell retaining variables, cd and foreground jobs. Use input and get_screen. No per-command exit status. Call close when done."
             },
             "parameters": [
-                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "工作区相对路径或节点://目录，默认 .。进入后 . 随 cd 改变。", "en": "Workspace-relative path or node://folder (default .). In this shell, . follows cd." } },
+                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "Android 完整权限支持终端内绝对路径。工作区相对路径或节点://目录，默认 .。进入后 . 随 cd 改变。", "en": "Android Full access also accepts native absolute paths. Workspace-relative path or node://folder (default .). In this shell, . follows cd." } },
                 {
                     "name": "profileId",
                     "description": {
@@ -241,7 +243,8 @@ type PersistedTerminalOutput = {
                     },
                     "type": "string",
                     "required": true
-                }
+                },
+                {"name":"tail_chars","type":"number","required":false,"description":"Visible screen tail in characters, 1–12000, default 4000. For commands prefer terminal with command, cwd and profileId."}
             ]
         },
         {
@@ -316,28 +319,85 @@ const superAdmin = (function () {
         };
     }
     /** Returns completion metadata without repeating output already published as stream events. */
-    async function commandResult(result: Awaited<ReturnType<typeof Tools.System.terminal.run>>) {
+    async function commandResult(profileId: string, result: Awaited<ReturnType<typeof Tools.System.terminal.run>>) {
         const persisted = await persistTerminalOutputIfTooLong(result.output);
         return {
             sessionId: result.sessionId,
             ...persisted,
+            profileId,
+            terminal: result.terminal,
+            terminalType: result.terminalType,
+            timedOut: result.timedOut,
             exitCode: result.exitCode,
+            ...(result.exitCode === 137 && !result.timedOut ? {
+                diagnostic: "退出码 137 通常对应 SIGKILL，也可能是脚本主动返回。检查编译日志、内存压力和系统杀进程记录，不能据此判断终端不可用。保持所选配置，确认构建状态后再决定是否降低并行度。",
+            } : {}),
         };
     }
 
     /** Resolves the same advertised profile for commands and interactive sessions. */
     async function selectProfile(requested?: string) {
         const info = await Tools.System.terminal.info();
-        const profile = info.profiles.find(entry => entry.id === requested)
-            ?? info.profiles.find(entry => entry.id === info.defaultProfileId);
-        if (!profile) throw new Error(`Terminal profile is not registered: ${info.defaultProfileId}`);
-        const profileId = profile.id;
-        if (!profile.available) throw new Error(`Terminal profile is unavailable: ${profileId}`);
-        if (requested !== undefined && requested !== profileId) {
-            sendIntermediateResult(`Terminal profile ${requested} is no longer registered. Using the default profile ${profileId}.`);
+        const profileId = requested === undefined ? info.defaultProfileId : requested;
+        const profile = info.profiles.find(entry => entry.id === profileId);
+        if (!profile?.available) {
+            const choices = info.profiles.filter(entry => entry.available)
+                .map(entry => entry.name + " (" + entry.terminal + ", profileId=" + entry.id + ")");
+            throw new Error("Terminal profile not configured or unavailable: " + profileId +
+                ". Command not started. Available profiles: " + choices.join(", "));
         }
         const sessionName = `super_admin_default_session_${profileId}_${getChatId()}`;
         return { profileId, sessionName, sessionFamily: `${sessionName}_profile_${profileId}` };
+    }
+
+    /** Keep the launcher session alive for scripts that publish a separate worker PID. */
+    function waitForWorker(command: string, file: string): string {
+        if (!file.trim() || file.includes("\0")) throw new Error("Invalid worker_status_file");
+        const quoted = "'" + file.replace(/'/g, "'\\''") + "'";
+        return `operit_status_file=${quoted}
+operit_field() {
+    printf '%s\\n' "$1" | sed -n "s/^$2=//p" | head -n 1
+}
+operit_old=$(cat 2>/dev/null < "$operit_status_file" || :)
+operit_old_pid=$(operit_field "$operit_old" pid)
+if [ "$(operit_field "$operit_old" status)" = running ] && [ -n "$operit_old_pid" ]; then
+    case "$operit_old_pid" in
+        *[!0-9]*) ;;
+        *) if kill -0 "$operit_old_pid" 2>/dev/null; then echo "Worker already running: $operit_old_pid" >&2; exit 1; fi ;;
+    esac
+fi
+(
+${command}
+)
+operit_rc=$?
+[ "$operit_rc" = 0 ] || exit "$operit_rc"
+operit_worker=
+operit_grace=30
+while :; do
+    operit_snapshot=$(cat 2>/dev/null < "$operit_status_file" || :)
+    operit_pid=$(operit_field "$operit_snapshot" pid)
+    case "$operit_pid" in
+        ''|0|*[!0-9]*) operit_pid= ;;
+    esac
+    if [ -n "$operit_pid" ] && [ "$operit_pid" != "$operit_old_pid" ]; then
+        if [ -n "$operit_worker" ] && [ "$operit_worker" != "$operit_pid" ]; then
+            echo "Worker identity changed" >&2
+            exit 1
+        fi
+        operit_worker=$operit_pid
+        case "$(operit_field "$operit_snapshot" status)" in
+            success) echo "$operit_snapshot"; exit 0 ;;
+            failed|interrupted|timeout) echo "$operit_snapshot"; exit 1 ;;
+            running) if kill -0 "$operit_pid" 2>/dev/null; then operit_grace=3; fi ;;
+        esac
+    fi
+    operit_grace=$((operit_grace - 1))
+    if [ "$operit_grace" -le 0 ]; then
+        echo "No live worker or final status in $operit_status_file" >&2
+        exit 1
+    fi
+    sleep 1
+done`;
     }
 
     /** Streams one command through completion while the package runtime owns foreground waiting. */
@@ -353,7 +413,9 @@ const superAdmin = (function () {
             if (!params.command) {
                 throw new Error("命令不能为空");
             }
-            const command = params.command;
+            const command = params.worker_status_file === undefined
+                ? params.command
+                : waitForWorker(params.command, params.worker_status_file);
             const { profileId, sessionName, sessionFamily } = await selectProfile(params.profileId);
             await manageSessions({ action: "acquire_family", sessionName: sessionFamily });
             acquiredFamily = sessionFamily;
@@ -366,7 +428,7 @@ const superAdmin = (function () {
             })) {
                 if (event.type === "completed") {
                     emitChunk(progress.finish());
-                    return await commandResult(event.result);
+                    return await commandResult(profileId, event.result);
                 }
                 if (event.type === "chunk") {
                     emitChunk(progress.write(event.chunk, Date.now()));
@@ -378,7 +440,7 @@ const superAdmin = (function () {
                     await manageSessions({ action: "release_family", sessionName: sessionFamily });
                     acquiredFamily = undefined;
                 }
-                sendIntermediateResult({ sessionId: event.sessionId });
+                sendIntermediateResult({ sessionId: event.sessionId, profileId });
             }
             throw new Error("Terminal stream ended without a completion result");
         }
@@ -421,7 +483,11 @@ const superAdmin = (function () {
      * Gets the visible screen content for a terminal session.
      * @param sessionId - Target session ID.
      */
-    async function get_screen(params: TerminalSessionParams) {
+    async function get_screen(params: TerminalSessionParams & { tail_chars?: number }) {
+        const limit = params.tail_chars ?? 4000;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 12000) {
+            throw new Error("tail_chars must be an integer from 1 to 12000");
+        }
         await manageSessions({ action: "acquire_session", sessionId: params.sessionId });
         try {
             const sessionId = params.sessionId;
@@ -431,7 +497,9 @@ const superAdmin = (function () {
                 terminalType: result.terminalType,
                 rows: result.rows,
                 cols: result.cols,
-                content: result.content,
+                content: result.content.slice(-limit),
+                truncated: result.content.length > limit,
+                totalChars: result.content.length,
                 commandRunning: result.commandRunning
             };
         }
@@ -487,7 +555,7 @@ const superAdmin = (function () {
         });
         await manageSessions({ action: "track", sessionId: session.sessionId, sessionName: sessionFamily });
         await manageSessions({ action: "release_session", sessionId: session.sessionId });
-        return { ...session, context_preserved: true, mode: "interactive",
+        return { ...session, profileId, context_preserved: true, mode: "interactive",
             message: "交互终端已打开。input 发送文本或按键，get_screen 读屏；用 close 显式关闭。交互输入不提供单条命令退出码。" };
     }
 

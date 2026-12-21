@@ -8,6 +8,8 @@ import '../../core/snapshot/SnapshotImportUploader.dart';
 import '../../core/logging/ClientLogger.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 const snapshotImportSections = [
   'model_config',
   'speech',
@@ -429,10 +431,7 @@ class _Operit1ImportProgressPanel extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        LinearProgressIndicator(
-          value: indeterminate ? null : value,
-          minHeight: 6,
-        ),
+        M3LoadingProgressBar(value: indeterminate ? null : value, minHeight: 6),
         const SizedBox(height: 8),
         Text(progress.detail, style: style.bodySmall),
       ],

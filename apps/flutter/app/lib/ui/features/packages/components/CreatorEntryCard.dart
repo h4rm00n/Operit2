@@ -12,6 +12,8 @@ import 'ExtensionMotion.dart';
 import 'StoreDetailKit.dart';
 import 'StoreVisuals.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Where a submission stands in the market's review.
 enum CreatorReviewState {
   pending,
@@ -553,7 +555,7 @@ class _CreatorEntryCardState extends State<CreatorEntryCard> {
               borderRadius: const BorderRadius.vertical(
                 bottom: Radius.circular(12),
               ),
-              child: const LinearProgressIndicator(minHeight: 2),
+              child: const M3LoadingProgressBar(minHeight: 2),
             ),
         ],
       ),

@@ -10,6 +10,8 @@ import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import '../utils/MCPCommandRunner.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class MCPToolRunDialog extends StatefulWidget {
   const MCPToolRunDialog({
     super.key,
@@ -124,7 +126,7 @@ class _MCPToolRunDialogState extends State<MCPToolRunDialog> {
               ? const SizedBox(
                   width: 16,
                   height: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: M3LoadingIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.play_arrow),
           label: Text(

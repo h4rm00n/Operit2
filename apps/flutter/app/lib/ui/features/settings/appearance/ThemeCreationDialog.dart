@@ -15,6 +15,8 @@ import '../../../theme/ThemeTemplateService.dart';
 import 'ChatAppearancePreview.dart';
 import 'ThemeAppearancePreview.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class ThemeCreationChoice {
   const ThemeCreationChoice(this.name, this.source);
   final String name;
@@ -616,7 +618,7 @@ class _CreationPreviewStage extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: frameBorder),
         ),
-        child: const Center(child: CircularProgressIndicator()),
+        child: const Center(child: M3LoadingIndicator()),
       );
     }
 

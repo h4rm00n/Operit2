@@ -8,9 +8,12 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
 import 'package:operit2/l10n/AppLocalization.dart';
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 import '../../file_preview/WorkspaceExternalOpenAction.dart';
 import '../chrome/WorkspaceBrowserPopupWidgets.dart';
 import 'WorkspaceBrowserDownloadStore.dart';
+
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 
 enum _DownloadFilter { all, inProgress, completed, failed }
 
@@ -371,7 +374,7 @@ class _DownloadCard extends StatelessWidget {
                 ),
                 if (opening || active) ...<Widget>[
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(
+                  M3LoadingProgressBar(
                     value:
                         opening ||
                             item.totalBytes == null ||

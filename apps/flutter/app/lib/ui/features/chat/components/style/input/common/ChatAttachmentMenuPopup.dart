@@ -19,6 +19,8 @@ import '../../../../../../common/icons/MaterialIconNameResolver.dart';
 import '../../../../../../main/navigation/ToolPkgCatalogChangeBus.dart';
 import 'MentionPackageOptions.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Delivers a generic attachment completion to the chat that requested it.
 typedef ChatAttachmentCompletion =
     Future<void> Function(Object? value, String? expectedChatId);
@@ -1914,7 +1916,7 @@ class _DelayedAttachmentLoadingIndicatorState
         child: SizedBox(
           width: 16,
           height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: M3LoadingIndicator(strokeWidth: 2),
         ),
       ),
     );

@@ -8,6 +8,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/components/OperitDialog.dart';
 import '../components/SettingsSatinControls.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Offers application language choices using their recognizable native names.
 class AppLanguageControl extends StatefulWidget {
   /// Creates a language selector backed by the ordinary preference store.
@@ -140,7 +142,7 @@ class _AppLanguageControlState extends State<AppLanguageControl> {
               if (_saving)
                 const SizedBox.square(
                   dimension: 15,
-                  child: CircularProgressIndicator(strokeWidth: 1.8),
+                  child: M3LoadingIndicator(strokeWidth: 1.8),
                 )
               else
                 AnimatedSlide(

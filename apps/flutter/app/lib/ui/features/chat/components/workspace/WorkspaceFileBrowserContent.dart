@@ -13,6 +13,8 @@ import 'WorkspaceFileIcon.dart';
 import 'WorkspaceFileTree.dart';
 import 'WorkspaceFileRenameDialog.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceFileBrowserContent extends StatefulWidget {
   const WorkspaceFileBrowserContent({
     super.key,
@@ -181,7 +183,7 @@ class _WorkspaceFileBrowserContentState
                     builder: (context, snapshot) {
                       if (snapshot.connectionState != ConnectionState.done &&
                           !snapshot.hasData) {
-                        return const Center(child: CircularProgressIndicator());
+                        return const Center(child: M3LoadingIndicator());
                       }
                       if (snapshot.hasError) {
                         return _WorkspaceFileMessage(
@@ -511,7 +513,7 @@ class _WorkspaceFileBrowserContentState
                   ? const SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: M3LoadingIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.check),
               label: Text(l10n.workspaceMountFolder),

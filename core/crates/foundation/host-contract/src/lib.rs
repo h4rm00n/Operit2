@@ -1879,6 +1879,8 @@ pub struct TerminalDirectoryMount {
 /// Opens either an interactive shell or one command process, with its directory set before execution.
 #[derive(Clone)]
 pub struct TerminalSessionRequest {
+    /// Native permission decision, never supplied by model arguments.
+    pub fullAccess: bool,
     pub sessionName: String,
     pub terminal: String,
     pub terminalType: String,

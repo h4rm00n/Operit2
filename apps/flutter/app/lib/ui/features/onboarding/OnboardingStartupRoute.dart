@@ -32,6 +32,8 @@ import '../../main/navigation/StartupRouteStrategy.dart';
 import '../../theme/OperitFormStyles.dart';
 import 'OnboardingAgreement.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 enum _AiSetupPage {
   intro,
   agreement,
@@ -853,7 +855,8 @@ class _AiSetupGuidePageState extends State<_AiSetupGuidePage>
       );
       await modelManager.updateProviderProfile(
         provider: core_proxy.ProviderProfile(
-          anthropicPromptCachePolicy: core_proxy.AnthropicPromptCachePolicy.fiveMinutes,
+          anthropicPromptCachePolicy:
+              core_proxy.AnthropicPromptCachePolicy.fiveMinutes,
           id: provider.id,
           name: catalog.displayName.trim(),
           providerTypeId: catalog.providerTypeId,
@@ -1419,7 +1422,7 @@ class _AiSetupProgressPill extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 5),
-                LinearProgressIndicator(
+                M3LoadingProgressBar(
                   value: progress,
                   minHeight: 3,
                   color: color,
@@ -2209,7 +2212,7 @@ class _AiSetupStoragePage extends StatelessWidget {
                   children: <Widget>[
                     const SizedBox.square(
                       dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: M3LoadingIndicator(strokeWidth: 2),
                     ),
                     const SizedBox(width: 12),
                     Text(
@@ -2591,7 +2594,7 @@ class _AiSetupModelPage extends StatelessWidget {
                                 icon: loadingModels
                                     ? const SizedBox.square(
                                         dimension: 18,
-                                        child: CircularProgressIndicator(
+                                        child: M3LoadingIndicator(
                                           strokeWidth: 2,
                                         ),
                                       )

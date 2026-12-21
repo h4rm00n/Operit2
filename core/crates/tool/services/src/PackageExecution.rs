@@ -89,8 +89,10 @@ impl PackageExecutionManager {
             let execution = executions.get(id).filter(|execution| &execution.owner == owner)
                 .ok_or_else(|| {
                     let available = executions.values().filter(|execution| &execution.owner == owner)
+                        .filter(|execution| execution.state.try_lock().is_ok_and(|state| !state.finalDelivered))
+                        .take(3)
                         .map(|execution| execution.id.as_str()).collect::<Vec<_>>();
-                    format!("Unknown package execution in this conversation: {id}. Available execution IDs: {}. Use package_wait without execution_id to wait for pending results.",
+                    format!("Unknown package execution in this conversation: {id}. Available execution IDs: {}. Use execution_id from a running receipt, never terminal sessionId. Use package_wait without execution_id to wait for pending results.",
                         if available.is_empty() { "(none)".to_string() } else { available.join(", ") })
                 })?;
             return Ok(vec![execution.clone()]);
@@ -431,6 +433,24 @@ impl PackageExecution {
         CURRENT_EXECUTION.scope(self, future).await
     }
 
+    /// Waits for the package invocation itself, without polling or consuming its receipt output.
+    pub async fn waitForCompletion(&self) {
+        loop {
+            let completed = self.completed.notified();
+            tokio::pin!(completed);
+            completed.as_mut().enable();
+            if self.isFinished() {
+                return;
+            }
+            completed.await;
+        }
+    }
+
+    /// Reports whether a completed receipt was already delivered to an explicit waiter.
+    pub(crate) fn isFinalDelivered(&self) -> bool {
+        self.state.lock().expect("Package execution is poisoned").finalDelivered
+    }
+
     /// Captures a callback while the package invocation is scoped, before entering its JS engine.
     pub fn outputCallback() -> Option<Arc<dyn Fn(String) + Send + Sync>> {
         CURRENT_EXECUTION.try_with(|execution| {
@@ -445,6 +465,20 @@ impl PackageExecution {
     pub fn finish(&self, result: Result<Vec<ToolResult>, String>) {
         self.state.lock().expect("Package execution is poisoned").result = Some(result);
         self.completed.notify_waiters();
+    }
+
+    /// Suspend the tool continuation until the host finishes. Arm before checking
+    /// the result so a fast process cannot complete between the check and await.
+    pub(crate) async fn waitForExit(&self, forWait: bool) -> ToolResult {
+        loop {
+            let finished = self.completed.notified();
+            tokio::pin!(finished);
+            finished.as_mut().enable();
+            if self.isFinished() {
+                return self.receipt(forWait);
+            }
+            finished.await;
+        }
     }
 
     /// Reports whether the invocation has finished, regardless of buffered output.
@@ -625,6 +659,11 @@ impl crate::ToolExecutionManager::SharedToolExecutor for PackageWaitExecutor {
             .ok_or("Runtime task scheduler host is unavailable")?;
         Ok(crate::tools::ToolInvocation::prepareInvocation(request, checkAccess,
             crate::ToolExecutionManager::ToolEffect::READ, async move {
+                if let [execution] = executions.as_slice() {
+                    if execution.toolName == "super_admin:terminal" && !request.parameters.contains_key("timeout_ms") {
+                        return Ok(execution.waitForExit(true).await.result);
+                    }
+                }
                 Ok(manager.wait(&executions, scheduler.as_ref(), waitMs, true).await?.result)
             }))
     }

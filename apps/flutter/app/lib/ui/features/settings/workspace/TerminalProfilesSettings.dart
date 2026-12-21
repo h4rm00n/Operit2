@@ -599,7 +599,7 @@ class _TerminalProfilesSettingsState extends State<TerminalProfilesSettings> {
                 const SizedBox(height: 10),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(4),
-                  child: const LinearProgressIndicator(minHeight: 2.5),
+                  child: const M3LoadingProgressBar(minHeight: 2.5),
                 ),
               ],
             ],
@@ -690,7 +690,7 @@ class _TerminalProfilesSettingsState extends State<TerminalProfilesSettings> {
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
-            child: const LinearProgressIndicator(minHeight: 2.5),
+            child: const M3LoadingProgressBar(minHeight: 2.5),
           ),
         ],
       ],
@@ -874,7 +874,7 @@ class _TerminalProfilesSettingsState extends State<TerminalProfilesSettings> {
       details: [
         if (starting || active) ...[
           const SizedBox(height: 10),
-          LinearProgressIndicator(
+          M3LoadingProgressBar(
             value: fraction,
             semanticsLabel: status,
             borderRadius: BorderRadius.circular(4),

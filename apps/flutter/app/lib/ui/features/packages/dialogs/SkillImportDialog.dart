@@ -7,6 +7,8 @@ import '../components/ExtensionScopeControls.dart';
 import '../../../../core/proxy/generated/CoreProxyClients.g.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class SkillImportResult {
   const SkillImportResult({required this.message});
 
@@ -219,7 +221,7 @@ class _SkillImportDialogState extends State<SkillImportDialog> {
                 ),
                 if (_busy) ...<Widget>[
                   const SizedBox(height: 16),
-                  LinearProgressIndicator(
+                  M3LoadingProgressBar(
                     minHeight: 2,
                     color: colorScheme.primary,
                   ),

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:operit2/core/host/browser/RuntimeBrowserOwner.dart';
 import 'package:operit2/core/host/browser/RuntimeBrowserOwnerSurfaceHost.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class WorkspaceBrowserNativeSurface extends StatefulWidget {
   /// Creates a workspace-mounted native owner WebView surface.
   const WorkspaceBrowserNativeSurface({super.key, required this.sessionId});
@@ -64,7 +66,7 @@ class _WorkspaceBrowserNativeSurfaceState
   @override
   Widget build(BuildContext context) {
     if (!_ready) {
-      return const Center(child: CircularProgressIndicator());
+      return const Center(child: M3LoadingIndicator());
     }
     return AnimatedBuilder(
       animation: RuntimeBrowserOwner.instance,
@@ -73,7 +75,7 @@ class _WorkspaceBrowserNativeSurfaceState
           widget.sessionId,
         );
         if (tab == null) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: M3LoadingIndicator());
         }
         return RuntimeBrowserOwnerWebView(
           tab: tab,

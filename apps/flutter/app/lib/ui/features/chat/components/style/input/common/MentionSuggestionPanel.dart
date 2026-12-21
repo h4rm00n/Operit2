@@ -12,6 +12,8 @@ import '../../../../viewmodel/WorkspaceFileModels.dart';
 import 'MentionPackageOptions.dart';
 import 'SlashCommandCatalog.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Callback invoked when a slash command suggestion is selected.
 typedef SlashCommandSelectedCallback =
     void Function(SlashCommandOption option, {required bool completeOnly});
@@ -719,7 +721,7 @@ class _MentionSuggestionLoadingRow extends StatelessWidget {
         child: SizedBox(
           width: 16,
           height: 16,
-          child: CircularProgressIndicator(strokeWidth: 2),
+          child: M3LoadingIndicator(strokeWidth: 2),
         ),
       ),
     );

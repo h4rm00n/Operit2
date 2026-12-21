@@ -13,6 +13,8 @@ import 'WorkspaceFileIcon.dart';
 import 'WorkspaceFileRenameDialog.dart';
 import '../../../../main/components/SidebarMoreMenu.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// A lazily loaded explorer. Only visible rows are built and collapsed folders
 /// keep their cached children until the user refreshes the listing.
 class WorkspaceFileTree extends StatefulWidget {
@@ -838,9 +840,7 @@ class _WorkspaceFileTreeState extends State<WorkspaceFileTree> {
                               else if (loading)
                                 const SizedBox.square(
                                   dimension: 14,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.5,
-                                  ),
+                                  child: M3LoadingIndicator(strokeWidth: 1.5),
                                 )
                               else
                                 Icon(

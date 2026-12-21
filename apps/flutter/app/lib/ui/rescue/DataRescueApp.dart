@@ -11,6 +11,8 @@ import 'package:operit_ui/operit_ui.dart' show OperitFontWeight;
 import '../../core/bridge/PlatformCoreProxy.dart';
 import '../../core/host/FileSaveService.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 typedef DataRescueRequest =
     Future<Object?> Function(Map<String, Object?> request);
 
@@ -612,7 +614,7 @@ class _DataRescueScreenState extends State<_DataRescueScreen> {
                 ),
                 const SizedBox(height: 20),
                 if (_busy) ...[
-                  LinearProgressIndicator(
+                  M3LoadingProgressBar(
                     value: _progress,
                     semanticsLabel: context.l10n.uiDataRescueAppSemanticsLabel,
                   ),

@@ -11,6 +11,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../common/components/OperitDialog.dart';
 import '../../../theme/OperitFormStyles.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Keeps connection settings and their single save action in the same dialog.
 class PeerListenerSettingsDialog extends StatefulWidget {
   /// Creates the settings dialog for the current device.
@@ -544,7 +546,7 @@ class _PeerListenerSettingsState extends State<PeerListenerSettings> {
                 clipBehavior: Clip.antiAlias,
                 child: section,
               ),
-            if (_busy) const LinearProgressIndicator(),
+            if (_busy) const M3LoadingProgressBar(),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.all(12),

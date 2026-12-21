@@ -8,6 +8,8 @@ import 'package:operit2/l10n/AppLocalization.dart';
 import '../../../core/update/AppUpdateModels.dart';
 import 'AppUpdateDialog.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Allows one controller to follow all sidebar presentations, including previews.
 class AppUpdateScope extends InheritedWidget {
   const AppUpdateScope({
@@ -141,7 +143,7 @@ class _AppUpdateBadgeState extends State<AppUpdateBadge> {
                 icon: busy
                     ? SizedBox.square(
                         dimension: 14,
-                        child: CircularProgressIndicator(
+                        child: M3LoadingIndicator(
                           strokeWidth: 1.5,
                           value: _controller.progress,
                           color: colors.primary,

@@ -349,7 +349,7 @@ class _LocalModelFileImportDialogState
               if (_picking)
                 const SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: M3LoadingIndicator(strokeWidth: 2),
                 )
               else if (!locked)
                 Tooltip(
@@ -384,7 +384,7 @@ class _LocalModelFileImportDialogState
       children: [
         Semantics(liveRegion: true, child: Text(phase, style: style)),
         const SizedBox(height: 8),
-        LinearProgressIndicator(value: progress, semanticsLabel: phase),
+        M3LoadingProgressBar(value: progress, semanticsLabel: phase),
         const SizedBox(height: 6),
         Text(
           '${_formatBytes(_copiedBytes)} / ${_formatBytes(_totalBytes)}',

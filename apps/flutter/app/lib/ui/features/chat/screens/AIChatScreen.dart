@@ -60,6 +60,8 @@ import '../voice_input/CoreChatVoiceInput.dart';
 import '../viewmodel/ChatSelectionTransition.dart';
 import '../viewmodel/ChatViewModel.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 const String _packageAttachmentPrefix = 'package_attach:';
 const String _workspaceMentionAttachmentPrefix = 'workspace_mention:';
 
@@ -201,7 +203,7 @@ class _BoundAIChatEmbedState extends State<_BoundAIChatEmbed> {
           return Center(child: SelectableText(snapshot.error.toString()));
         }
         if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
+          return const Center(child: M3LoadingIndicator());
         }
         return _AIChatSurface(
           viewModel: _viewModel,
@@ -252,6 +254,7 @@ class _ChatContentData {
     required this.selectedMessageTimestamps,
     required this.chatUiContext,
     required this.isPreparingChatSwitch,
+    required this.showChatSwitchLoading,
     required this.pendingQueueMessages,
     required this.isPendingQueueExpanded,
     required this.toolPermissionRequests,
@@ -273,6 +276,7 @@ class _ChatContentData {
   })?
   chatUiContext;
   final bool isPreparingChatSwitch;
+  final bool showChatSwitchLoading;
   final List<PendingQueueMessageItem> pendingQueueMessages;
   final bool isPendingQueueExpanded;
   final List<core_proxy.RuntimeHostInteractionToolPermissionRequest>
@@ -291,6 +295,7 @@ class _ChatContentData {
       setEquals(selectedMessageTimestamps, other.selectedMessageTimestamps) &&
       chatUiContext == other.chatUiContext &&
       isPreparingChatSwitch == other.isPreparingChatSwitch &&
+      showChatSwitchLoading == other.showChatSwitchLoading &&
       listEquals(pendingQueueMessages, other.pendingQueueMessages) &&
       isPendingQueueExpanded == other.isPendingQueueExpanded &&
       listEquals(toolPermissionRequests, other.toolPermissionRequests) &&
@@ -309,6 +314,8 @@ class _MentionDeletionNormalization {
 }
 
 class _AIChatSurfaceState extends State<_AIChatSurface> {
+  static const Duration _chatSwitchLoadingDelay = Duration(milliseconds: 180);
+
   late final ChatViewModel _viewModel = widget.viewModel ?? ChatViewModel();
   final TextEditingController _messageController = TextEditingController();
   TextEditingValue _previousMessageInputValue = TextEditingValue.empty;
@@ -347,6 +354,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   String? _chatFlowErrorMessage;
   StreamSubscription<String?>? _currentChatIdSubscription;
   StreamSubscription<ChatWindowUpdate>? _chatWindowSubscription;
+  StreamSubscription<List<core_proxy.ChatHistoryListItem>>?
+  _chatHistoryItemsSubscription;
   String? _requestedChatFlowChatId;
 
   /// Expires composer presentations on pending as well as committed selections.
@@ -376,6 +385,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   String? _currentWorkspacePath;
   String? _currentFileDirectory;
   List<core_proxy.Workspace> _workspaces = const <core_proxy.Workspace>[];
+  Map<String, core_proxy.ChatHistoryListItem> _chatHistoryItemsById =
+      const <String, core_proxy.ChatHistoryListItem>{};
   StreamSubscription<List<core_proxy.Workspace>>? _workspacesSubscription;
   String? _toastMessage;
   ChatUiMessage? _replyToMessage;
@@ -386,6 +397,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   bool _hasNewerDisplayHistory = false;
   bool _isLoadingDisplayWindow = false;
   bool _isPreparingChatSwitch = false;
+  bool _showChatSwitchLoading = false;
+  Timer? _chatSwitchLoadingTimer;
   String? _pendingChatSwitchTargetId;
   late bool _workspaceOpen;
   late WorkspaceSession _workspaceSession;
@@ -433,6 +446,21 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           _workspaces = List<core_proxy.Workspace>.unmodifiable(workspaces);
           _updateTopBarTitle();
         });
+    _chatHistoryItemsSubscription = _viewModel.clients.chatRuntimeHolderMain
+        .chatHistoryListItemsFlow()
+        .listen(
+          (histories) {
+            if (!mounted) return;
+            _chatHistoryItemsById = <String, core_proxy.ChatHistoryListItem>{
+              for (final history in histories) history.id: history,
+            };
+          },
+          onError: (Object error, StackTrace stackTrace) {
+            debugPrint(
+              'Failed to watch chat context labels: $error\n$stackTrace',
+            );
+          },
+        );
     _chatUiCatalogSubscription = ToolPkgCatalogChangeBus.listen(
       _requestChatUiContextRefresh,
     );
@@ -474,6 +502,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     _isCurrentMainScreen = MainScreenActivityScope.isCurrentScreenOf(context);
     _updateIncomingAttachmentReceiver();
     if (_isCurrentMainScreen) {
+      _updateTopBarTitle();
       _scheduleTopBarActionsUpdate();
     } else {
       _topBarController?.clearActions(owner: _topBarActionsOwner);
@@ -504,9 +533,11 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     _toastMessageNotifier.dispose();
     _inputProcessingStateNotifier.dispose();
     _currentChatIdSubscription?.cancel();
+    _chatSwitchLoadingTimer?.cancel();
     _fileSyncPreviewTimer?.cancel();
     _chatWindowSubscription?.cancel();
     _toastEventSubscription?.cancel();
+    _chatHistoryItemsSubscription?.cancel();
     _workspacesSubscription?.cancel();
     unawaited(_chatUiCatalogSubscription?.cancel());
     PluginHotReload.revision.removeListener(_requestChatUiContextRefresh);
@@ -1066,7 +1097,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       );
       if (mounted) {
         _showLocalToast(
-          chatCompactionMessage(context.l10n, error) ?? context.l10n.chatCompactionFailed,
+          chatCompactionMessage(context.l10n, error) ??
+              context.l10n.chatCompactionFailed,
         );
       }
     }
@@ -1863,8 +1895,38 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     if (!mounted || message.trim().isEmpty) {
       return;
     }
-    _toastMessage = message;
-    _toastMessageNotifier.value = message;
+    final labeledMessage = _withChatContext(message);
+    _toastMessage = labeledMessage;
+    _toastMessageNotifier.value = labeledMessage;
+  }
+
+  /// Prefixes chat notices with the project, group, and conversation identity.
+  String _withChatContext(String message) {
+    final displayMessage =
+        chatCompactionMessage(context.l10n, message) ?? message;
+    final chatId = _currentChatId;
+    final history = chatId == null ? null : _chatHistoryItemsById[chatId];
+    final projectName =
+        _nonEmptyLabel(history?.workspaceName) ??
+        _getBoundWorkspaceName() ??
+        context.l10n.uiDrawerContentWorkspaceLabel;
+    final groupName =
+        _nonEmptyLabel(history?.group) ??
+        context.l10n.uiDrawerContentMatchesHistory;
+    final chatTitle =
+        _nonEmptyLabel(history?.title) ??
+        _nonEmptyLabel(_currentChatTitle) ??
+        'New Chat';
+    final prefix = '$projectName/$groupName/$chatTitle';
+    if (displayMessage.startsWith('$prefix\n')) {
+      return displayMessage;
+    }
+    return '$prefix\n$displayMessage';
+  }
+
+  String? _nonEmptyLabel(String? value) {
+    final trimmed = value?.trim();
+    return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
 
   /// Publishes a composer snapshot only while its requesting chat remains selected.
@@ -2183,7 +2245,11 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         stackTrace: stackTrace,
       );
       if (_isPluginAttachmentRequestCurrent(request)) {
-        _showLocalToast(AppLocalizationContext.current.uiAIChatScreenAttachWorkspaceFileQuote2);
+        _showLocalToast(
+          AppLocalizationContext
+              .current
+              .uiAIChatScreenAttachWorkspaceFileQuote2,
+        );
       }
     }
   }
@@ -2220,8 +2286,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         if (!mounted || message == null || message.trim().isEmpty) {
           return;
         }
-        _toastMessage = message;
-        _toastMessageNotifier.value = message;
+        final labeledMessage = _withChatContext(message);
+        _toastMessage = labeledMessage;
+        _toastMessageNotifier.value = labeledMessage;
       },
       onError: (Object error, StackTrace stackTrace) {
         debugPrint('Failed to watch toast event: $error\n$stackTrace');
@@ -2269,7 +2336,10 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     );
     _chatWindowSubscription = null;
     if (chatId == null || chatId.isEmpty) {
+      _cancelChatSwitchLoading();
       setState(() {
+        _isPreparingChatSwitch = false;
+        _pendingChatSwitchTargetId = null;
         _loading = false;
         _messages = const [];
         _currentChatId = null;
@@ -2339,7 +2409,9 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
   void _onChatSelectionTransition() {
     final request = ChatSelectionTransition.requests.value;
     if (request == null) {
-      if (_isPreparingChatSwitch) {
+      final wasPreparing = _isPreparingChatSwitch || _showChatSwitchLoading;
+      _cancelChatSwitchLoading();
+      if (wasPreparing) {
         _pendingChatSwitchTargetId = null;
         _mutateChatContentData(() {
           _isPreparingChatSwitch = false;
@@ -2353,9 +2425,11 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       _chatSelectionGeneration += 1;
     }
     if (request.chatId == _currentChatId && !_isPreparingChatSwitch) {
+      _cancelChatSwitchLoading();
       ChatSelectionTransition.complete(request.chatId);
       return;
     }
+    _cancelChatSwitchLoading();
     _pendingChatSwitchTargetId = request.chatId;
     _setAutoScrollToBottom(true);
     _mutateChatContentData(() {
@@ -2364,7 +2438,29 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       _isMultiSelectMode = false;
       _selectedMessageTimestamps = const <int>{};
     });
+    _scheduleChatSwitchLoading(request);
     _updateIncomingAttachmentReceiver();
+  }
+
+  /// Delays the switch indicator so fast chat changes do not flash a spinner.
+  void _scheduleChatSwitchLoading(ChatSelectionTransitionRequest request) {
+    _chatSwitchLoadingTimer = Timer(_chatSwitchLoadingDelay, () {
+      if (!mounted ||
+          !_isPreparingChatSwitch ||
+          _pendingChatSwitchTargetId != request.chatId ||
+          _lastChatSelectionTransitionGeneration != request.generation) {
+        return;
+      }
+      _showChatSwitchLoading = true;
+      _publishChatContentData();
+    });
+  }
+
+  /// Stops a pending or visible switch indicator without changing chat state.
+  void _cancelChatSwitchLoading() {
+    _chatSwitchLoadingTimer?.cancel();
+    _chatSwitchLoadingTimer = null;
+    _showChatSwitchLoading = false;
   }
 
   /// Applies one routed chat-state change without replacing the message window.
@@ -2415,6 +2511,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     _isLoadingDisplayWindow = state.isLoadingDisplayWindow;
     _toolPermissionRequests = state.toolPermissionRequests;
     if (_pendingChatSwitchTargetId == state.currentChatId) {
+      _cancelChatSwitchLoading();
       _pendingChatSwitchTargetId = null;
       _isPreparingChatSwitch = false;
       ChatSelectionTransition.complete(state.currentChatId);
@@ -2466,9 +2563,11 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         ? error.message
         : error.toString();
     _chatFlowError = error;
-    if (_pendingChatSwitchTargetId case final chatId?) {
-      ChatSelectionTransition.complete(chatId);
-    }
+    final pendingChatId = _pendingChatSwitchTargetId;
+    _cancelChatSwitchLoading();
+    _isPreparingChatSwitch = false;
+    _pendingChatSwitchTargetId = null;
+    if (pendingChatId != null) ChatSelectionTransition.complete(pendingChatId);
     IncomingAttachmentService.instance.clearComposer(this);
     _chatFlowErrorMessage = errorMessage;
     _errorMessage = errorMessage;
@@ -2633,11 +2732,18 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
     if (chatId == null) return;
     _voiceTargets = ToolPkgChatUiCatalog(clients: _viewModel.clients)
         .watchVoiceInput(chatId)
-        .listen(_voiceInput.setTarget, onError: (Object error, StackTrace stack) {
-          _voiceInput.setTarget(null);
-          ClientLogger.e('Voice receiver discovery failed',
-              tag: 'ChatVoice', error: error, stackTrace: stack);
-        });
+        .listen(
+          _voiceInput.setTarget,
+          onError: (Object error, StackTrace stack) {
+            _voiceInput.setTarget(null);
+            ClientLogger.e(
+              'Voice receiver discovery failed',
+              tag: 'ChatVoice',
+              error: error,
+              stackTrace: stack,
+            );
+          },
+        );
   }
 
   /// Replaces the draft with a finished voice transcript and refocuses it.
@@ -2970,7 +3076,8 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
         debugPrint('Failed to insert summary: $error\n$stackTrace');
         if (mounted) {
           _showLocalToast(
-            chatCompactionMessage(context.l10n, error) ?? context.l10n.chatCompactionFailed,
+            chatCompactionMessage(context.l10n, error) ??
+                context.l10n.chatCompactionFailed,
           );
         }
         return false;
@@ -3444,6 +3551,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
           isMultiSelectMode: data.isMultiSelectMode,
           selectedMessageTimestamps: data.selectedMessageTimestamps,
           isPreparingChatSwitch: data.isPreparingChatSwitch,
+          showChatSwitchLoading: data.showChatSwitchLoading,
           voiceInput: _voiceInput,
           onSendMessage: _sendMessage,
           onQueueMessage: _enqueueDraftToPendingQueue,
@@ -3636,6 +3744,7 @@ class _AIChatSurfaceState extends State<_AIChatSurface> {
       selectedMessageTimestamps: _selectedMessageTimestamps,
       chatUiContext: _chatUiContext,
       isPreparingChatSwitch: _isPreparingChatSwitch,
+      showChatSwitchLoading: _showChatSwitchLoading,
       pendingQueueMessages: List<PendingQueueMessageItem>.unmodifiable(
         pendingQueueMessages,
       ),

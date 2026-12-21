@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import '../../core/logging/ClientLogger.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 /// Shows the appearance error and offers only explicit retry and reset actions.
 class ThemeAppearanceErrorScreen extends StatefulWidget {
   /// Receives repair operations without reading or replacing appearance during rendering.
@@ -113,7 +115,7 @@ class _ThemeAppearanceErrorScreenState
                 ),
                 if (_busy) ...<Widget>[
                   const SizedBox(height: 16),
-                  const LinearProgressIndicator(),
+                  const M3LoadingProgressBar(),
                 ],
               ],
             ),

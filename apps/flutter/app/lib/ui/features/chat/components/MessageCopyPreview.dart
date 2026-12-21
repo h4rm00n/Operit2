@@ -10,6 +10,8 @@ import '../../../common/markdown/MarkdownLatexBlock.dart';
 import '../../../common/markdown/MarkdownNodeGrouper.dart';
 import '../../../common/markdown/StreamMarkdownRendererState.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 enum MessageCopyFormat { plainText, markdownSource }
 
 typedef MarkdownCopySplitter =
@@ -113,9 +115,7 @@ class _MessageCopyPreviewSheetState extends State<MessageCopyPreviewSheet> {
                       builder: (context, snapshot) {
                         if (snapshot.connectionState ==
                             ConnectionState.waiting) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
+                          return const Center(child: M3LoadingIndicator());
                         }
                         if (snapshot.hasError) {
                           return Center(

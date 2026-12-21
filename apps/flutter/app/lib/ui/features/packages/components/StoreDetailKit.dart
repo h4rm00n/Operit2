@@ -12,6 +12,8 @@ import '../market/ArtifactMarketSupport.dart';
 import 'ExtensionMotion.dart';
 import 'StoreVisuals.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 const double storeDetailMaxWidth = 880;
 
 /// Scrolling body of a detail route; the shell top bar owns title and back.
@@ -698,7 +700,7 @@ class _StoreInlineConfirmState extends State<StoreInlineConfirm> {
                                 child: _running
                                     ? SizedBox.square(
                                         dimension: 16,
-                                        child: CircularProgressIndicator(
+                                        child: M3LoadingIndicator(
                                           strokeWidth: 2,
                                           color: widget.destructive
                                               ? colorScheme.onError
@@ -1160,7 +1162,7 @@ class _StoreCommentTileState extends State<StoreCommentTile> {
                         if (_loading)
                           const SizedBox.square(
                             dimension: 12,
-                            child: CircularProgressIndicator(strokeWidth: 1.5),
+                            child: M3LoadingIndicator(strokeWidth: 1.5),
                           ),
                       ],
                     ),

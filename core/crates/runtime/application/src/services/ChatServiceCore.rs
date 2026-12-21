@@ -15,7 +15,7 @@ use crate::plugins::toolpkg::ToolPkgInputMenuToggleBridge::InputMenuToggleDefini
 use crate::plugins::toolpkg::ToolPkgInputMenuToggleBridge::ToolPkgInputMenuToggleBridge;
 use crate::plugins::toolpkg::ToolPkgXmlRenderBridge::ToolPkgXmlRenderBridge;
 use crate::services::core::ChatHistoryDelegate::{ChatHistoryDelegate, ChatSelectionMode};
-use crate::services::core::MessageCoordinationDelegate::MessageCoordinationDelegate;
+use crate::services::core::MessageCoordinationDelegate::{savedCompressionMode, MessageCoordinationDelegate};
 use crate::services::core::MessageProcessingDelegate::{
     ChatExecutionState, ChatTurnSubmission, MessageProcessingDelegate, SendUserMessageProcessingRequest,
 };
@@ -53,6 +53,7 @@ use operit_model::MessagePartCodec::MessagePartCodec;
 use operit_model::PendingQueueMessageItem::PendingQueueMessageItem;
 use operit_model::PromptFunctionType::PromptFunctionType;
 use operit_providers::chat::EnhancedAIService::EnhancedAIService;
+use operit_providers::chat::enhance::ConversationService::SummaryCompressionMode;
 use operit_providers::runtime_support::{
     ChatConfigurationDisplayResult, ChatConfigurationPurpose, ChatConfigurationRequest,
     ChatConfigurationResult, ProviderRuntimeSupport,
@@ -1721,6 +1722,7 @@ impl ChatServiceCore {
             workspacePath: self.chatHistoryDelegate.primaryWorkspacePathForChat(&chat),
             workspaceFolders: self.chatHistoryDelegate.workspaceFolderPathsForChat(&chat),
             promptFunctionType: PromptFunctionType::CHAT,
+            compressionMode: savedCompressionMode(self.runtimeStorageHost()),
         };
         let summaryToast = self.messageProcessingDelegate.toastEventFlow.clone();
         let summaryMessage = match AIMessageManager::summarizeMemory(
@@ -1808,6 +1810,28 @@ impl ChatServiceCore {
     #[operit_route_macros::operit_core_route(binding = chatId)]
     pub fn compactChat(&mut self, chatId: Option<String>)
         -> impl std::future::Future<Output = Result<bool, String>> + 'static {
+        self.compactChatWithCompressionMode(chatId, savedCompressionMode(self.runtimeStorageHost()))
+    }
+
+    /// Starts a user-requested summary using the selected detail retention mode.
+    #[allow(non_snake_case)]
+    #[operit_route_macros::operit_core_route(binding = chatId)]
+    pub fn compactChatWithMode(&mut self, chatId: Option<String>, dynamicMode: bool)
+        -> impl std::future::Future<Output = Result<bool, String>> + 'static {
+        let compressionMode = if dynamicMode {
+            SummaryCompressionMode::Dynamic
+        } else {
+            SummaryCompressionMode::Minimal
+        };
+        self.compactChatWithCompressionMode(chatId, compressionMode)
+    }
+
+    #[allow(non_snake_case)]
+    fn compactChatWithCompressionMode(
+        &mut self,
+        chatId: Option<String>,
+        compressionMode: SummaryCompressionMode,
+    ) -> impl std::future::Future<Output = Result<bool, String>> + 'static {
         let captured = (|| {
             let targetChatId = match chatId {
                 Some(id) if !id.trim().is_empty() => id,
@@ -1825,9 +1849,10 @@ impl ChatServiceCore {
             let (targetChatId, executionLease, service, coordinator) = captured?;
             let compacted = match (service, coordinator) {
                 (Some(mut enhancedAiService), Some(mut delegate)) => delegate
-                    .manuallySummarizeConversationForChat(
+                    .manuallySummarizeConversationForChatWithMode(
                         &mut enhancedAiService,
                         targetChatId,
+                        compressionMode,
                     )
                     .await,
                 _ => Err("chat.summary.unavailable".to_string()),

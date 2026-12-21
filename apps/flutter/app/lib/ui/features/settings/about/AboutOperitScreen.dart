@@ -20,6 +20,8 @@ import '../../update/AppUpdateBadge.dart';
 import '../../update/AppUpdateDialog.dart';
 import '../components/SettingsSatinControls.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 final Uri _websiteUri = Uri.parse('https://operit.app');
 final Uri _wikiUri = Uri.parse('https://luojiaping.github.io/Operit2-wiki/');
 final Uri _projectUri = Uri.parse('https://github.com/AAswordman/Operit2');
@@ -1658,7 +1660,7 @@ class _AboutUpdateAction extends StatelessWidget {
                   checking
                       ? const SizedBox.square(
                           dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: M3LoadingIndicator(strokeWidth: 2),
                         )
                       : Icon(
                           Icons.chevron_right_rounded,
@@ -2238,7 +2240,11 @@ class _SupportSection extends StatelessWidget {
         title: 'Bilibili',
         detail: 'UID 399922717',
         url: 'https://space.bilibili.com/399922717',
-        icon: Icon(Icons.smart_display_outlined, size: 16, color: scheme.primary),
+        icon: Icon(
+          Icons.smart_display_outlined,
+          size: 16,
+          color: scheme.primary,
+        ),
       ),
       (
         title: 'X',

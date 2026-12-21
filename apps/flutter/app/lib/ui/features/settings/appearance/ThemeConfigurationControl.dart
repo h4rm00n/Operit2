@@ -23,6 +23,8 @@ import 'ThemeCreationDialog.dart';
 import 'ThemeGalleryComponents.dart';
 import 'ThemeLivePreviewDialog.dart';
 
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
+
 class ThemeConfigurationControl extends StatefulWidget {
   /// Creates the visual theme library using the synchronized appearance owner.
   const ThemeConfigurationControl({
@@ -155,7 +157,7 @@ class _ThemeConfigurationControlState extends State<ThemeConfigurationControl> {
         if (state == null) {
           return const Align(
             alignment: Alignment.topCenter,
-            child: LinearProgressIndicator(),
+            child: M3LoadingProgressBar(),
           );
         }
         final theme = Theme.of(context);
@@ -230,7 +232,7 @@ class _ThemeConfigurationControlState extends State<ThemeConfigurationControl> {
                               const SizedBox(height: 24),
                             ],
                             if (_busy) ...[
-                              const LinearProgressIndicator(),
+                              const M3LoadingProgressBar(),
                               const SizedBox(height: 16),
                             ],
                             if (_error != null) ...[
