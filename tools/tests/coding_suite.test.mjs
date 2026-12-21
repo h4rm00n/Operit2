@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStorageHost } from '../../plugins/packages/buildin/character_cards/tests/storage-host.mjs';
 import { loadModule } from '../../plugins/packages/buildin/character_cards/tests/runtime.mjs';
 
 /** Runs production TypeScript in a retained realm, with only Host boundaries replaced. */
 function fixture(persisted = null) {
   const files = new Map(), reads = [], writes = [], calls = [], hooks = [], channels = new Map();
   const state = { settings: persisted, messages: [], failAppend: false, summaryError: false, toasts: [] };
+  const storageRoot = mkdtempSync(join(tmpdir(), 'coding-suite-'));
+  const storage = createStorageHost(storageRoot, () => {});
   const main = loadModule('../coding_suite/src/main.ts', {
     console,
     PluginConfig: {
@@ -15,6 +21,7 @@ function fixture(persisted = null) {
       async flush() {},
     },
     Tools: {
+      Storage: storage,
       Files: {
         async exists(file) { return { exists: files.has(file), isDirectory: false }; },
         async read(file) { reads.push(file); return { content: files.get(file) }; },
@@ -40,6 +47,7 @@ function fixture(persisted = null) {
       System: { async toast(text) { state.toasts.push(text); } },
     },
     ToolPkg: {
+      getSpaceDataDir: () => storageRoot,
       ipc: {
         on(channel, handler) { channels.set(channel, handler); },
         async call(channel, request, options) {
