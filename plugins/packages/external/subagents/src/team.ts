@@ -83,7 +83,7 @@ export async function team(self: string, request: TeamRequest, send: Deliver, mu
       members: settings.messages || settings.history ? await Promise.all(members.map(async id => ({
         id, name:name(id), relation:relation(id,self), status:(await Tools.Chat.agentStatus(id)).isProcessing ? "running" : agents.get(id)?.status ?? "idle",
       }))) : [] };
-    if (action === "models" && settings.models) return (await Tools.Models.listSummaries()).models.map(({providerId,modelId}) => ({providerId,modelId}));
+    if (action === "models" && settings.models) return (await Tools.Models.listSummaries()).models.map(({providerId,providerName,modelId}) => ({providerId,providerName,modelId}));
     const target = request.target ?? self;
     if (!members.includes(target)) throw new Error("目标不在当前任务树");
     if (action === "send" && settings.messages) {

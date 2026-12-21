@@ -228,7 +228,7 @@ export class AgentManager {
     this.creatingChildren.set(request.parentChatId, creating === undefined ? 1 : creating + 1);
     try {
       if (request.modelChoice && !this.settings.models) throw new Error("子代理模型选择未开启");
-      const modelChoice = this.settings.models ? request.modelChoice ?? this.settings.defaultModel ?? null : null;
+      const modelChoice = this.settings.models ? request.modelChoice ?? null : null;
       if (modelChoice && !(await Tools.Models.listSummaries()).models.some(m =>
         m.providerId === modelChoice.providerId && m.modelId === modelChoice.modelId)) throw new Error("子代理模型不可用，请重新选择");
       const chatId = requireText(await this.chat.create(request.parentChatId), "created chatId");

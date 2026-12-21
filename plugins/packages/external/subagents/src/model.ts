@@ -11,7 +11,7 @@ export const MAX_ACTIVE_AGENTS = 8;
 export interface Capacity { limit: number; active: number; available: number }
 
 export interface ModelChoice { providerId: string; modelId: string }
-export interface AgentSettings { messages?: boolean; history?: boolean; context?: boolean; memory?: boolean; models?: boolean; defaultModel?: ModelChoice | null; defaultWaitMs: number; allowNested: boolean; expandPanel: boolean }
+export interface AgentSettings { messages?: boolean; history?: boolean; context?: boolean; memory?: boolean; models?: boolean; defaultWaitMs: number; allowNested: boolean; expandPanel: boolean }
 export const DEFAULT_SETTINGS: AgentSettings = { defaultWaitMs: DEFAULT_WAIT_MS, allowNested: true, expandPanel: false };
 
 /** Validates all user-configurable execution and display preferences. */
@@ -25,10 +25,6 @@ export function parseSettings(value: unknown): AgentSettings {
     if (input[key] === undefined) continue;
     if (typeof input[key] !== "boolean") throw new Error("Invalid " + key);
     extra[key] = input[key] === true;
-  }
-  if (input.defaultModel) {
-    const pair = input.defaultModel as ModelChoice;
-    extra.defaultModel = { providerId: requireText(pair.providerId, "providerId"), modelId: requireText(pair.modelId, "modelId") };
   }
   return { ...extra, defaultWaitMs: input.defaultWaitMs as number, allowNested: input.allowNested, expandPanel: input.expandPanel };
 }

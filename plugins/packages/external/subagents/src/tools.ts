@@ -14,7 +14,7 @@
   "tools": [
     {
       "name": "spawn_agent",
-      "description": "创建并启动独立子代理，立即返回 agent ID，不等待完成。独立任务可同时运行；先用 get_capacity 查看当前空间的并发上限和可用名额。达到上限时等待已有代理完成再创建。task 应自包含。",
+      "description": "创建并启动独立子代理，立即返回 agent ID，不等待完成。独立任务可同时运行；先用 get_capacity 查看当前空间的并发上限和可用名额。达到上限时等待已有代理完成再创建。task 应自包含。开启指定子代理模型后，可先调用 agent_team 的 models 获取 Operit2 已配置模型，再用 providerId 和 modelId 为本任务选模；不传时跟随主会话当前模型。",
       "parameters": [
         {
           "name": "name",
@@ -44,13 +44,13 @@
           "name": "providerId",
           "type": "string",
           "required": false,
-          "description": "与 modelId 成对指定，来源 agent_team models"
+          "description": "开启指定子代理模型后，可从 agent_team 的 models 结果中选择，与 modelId 成对填写"
         },
         {
           "name": "modelId",
           "type": "string",
           "required": false,
-          "description": "已配置的模型 ID"
+          "description": "已配置的模型 ID；开启指定子代理模型时与 providerId 成对填写"
         }
       ]
     },
@@ -120,13 +120,13 @@
     },
     {
       "name": "agent_team",
-      "description": "同一任务树协作。先 roster 查看成员和开关。send 默认排队自动发送，mode=interrupt 打断后发送，inbox 只领取旧版消息。history 读取对话。团队记忆只存可复用结论，修改或删除前读取版本。",
+      "description": "同一任务树协作。先 roster 查看成员和开关。send 默认排队自动发送，mode=interrupt 打断后发送，inbox 只领取旧版消息。history 读取对话。团队记忆只存可复用结论，修改或删除前读取版本。开启指定子代理模型后，models 返回 Operit2 已配置模型供主代理逐任务选择。",
       "parameters": [
         {
           "name": "action",
           "type": "string",
           "required": true,
-          "description": "roster / send / inbox / history / context_index（派发前查自己可选消息时间戳） / models / memory_list / memory_read / memory_save / memory_delete"
+          "description": "roster / send / inbox / history / context_index / models（仅在指定子代理模型开启时可用，返回 providerId、providerName、modelId） / memory_list / memory_read / memory_save / memory_delete"
         },
         {
           "name": "mode", "type":"string", "required":false,
