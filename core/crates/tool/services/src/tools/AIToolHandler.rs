@@ -41,7 +41,9 @@ use operit_util::OperitPaths;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::runtime_support::{ToolRuntimeDependencies, ToolRuntimeSupport};
+use crate::runtime_support::{
+    RuntimeChatSendRequest, RuntimeChatSlot, ToolRuntimeDependencies, ToolRuntimeSupport,
+};
 
 /// Classifies file-bound invocation failures as policy restrictions or invalid requests.
 #[derive(Debug, PartialEq, Eq)]
@@ -139,6 +141,70 @@ struct JsHttpStreamState {
     terminal: bool,
     completion: Option<tokio::sync::oneshot::Sender<Result<Value, String>>>,
     onIntermediateResult: Arc<dyn Fn(Value) + Send + Sync>,
+}
+
+const MAX_BACKGROUND_TERMINAL_OUTPUT_CHARS: usize = 32_000;
+
+/// Collects a bounded completion receipt without asking the model to poll package_wait.
+async fn backgroundTerminalCompletionMessage(
+    manager: &crate::PackageExecution::PackageExecutionManager,
+    execution: Arc<crate::PackageExecution::PackageExecution>,
+    scheduler: &dyn operit_host_api::HostRuntimeTaskSchedulerHost,
+) -> Result<String, String> {
+    let mut metadata = serde_json::Map::new();
+    let mut output = String::new();
+    let mut outputChars = 0;
+    let mut truncated = false;
+    loop {
+        let receipt = manager
+            .wait(std::slice::from_ref(&execution), scheduler, 0, true)
+            .await?;
+        let value = receipt.result.modelData().toBusinessValue();
+        let object = value
+            .as_object()
+            .ok_or("Background terminal completion receipt must be an object")?;
+        let hasMore = object
+            .get("has_more_output")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        for (key, item) in object {
+            if key == "output" {
+                if let Some(fragments) = item.as_array() {
+                    for fragment in fragments {
+                        let text = fragment
+                            .as_str()
+                            .or_else(|| fragment.get("value").and_then(Value::as_str))
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| fragment.to_string());
+                        outputChars += text.chars().count();
+                        output.push_str(&text);
+                        if outputChars > MAX_BACKGROUND_TERMINAL_OUTPUT_CHARS {
+                            let skip = outputChars - MAX_BACKGROUND_TERMINAL_OUTPUT_CHARS;
+                            output = output.chars().skip(skip).collect();
+                            outputChars = MAX_BACKGROUND_TERMINAL_OUTPUT_CHARS;
+                            truncated = true;
+                        }
+                    }
+                }
+            } else if key != "has_more_output" && key != "current_time" {
+                metadata.insert(key.clone(), item.clone());
+            }
+        }
+        if !hasMore {
+            break;
+        }
+    }
+    if !output.is_empty() {
+        metadata.insert("output".into(), Value::String(output));
+    }
+    if truncated {
+        metadata.insert("output_truncated".into(), Value::Bool(true));
+    }
+    let details = serde_json::to_string_pretty(&Value::Object(metadata))
+        .map_err(|error| error.to_string())?;
+    Ok(format!(
+        "<background-terminal-result>\nThe terminal command from the original task has finished. Continue that task using this result; do not rerun the completed command.\n{details}\n</background-terminal-result>"
+    ))
 }
 
 impl AIToolHandler {
@@ -1073,12 +1139,13 @@ impl AIToolHandler {
         let manager = self.packageExecutions();
         let execution = manager.create(toolName.clone(), &context)?;
         let running = execution.clone();
+        let taskContext = context.clone();
         let request = request.clone();
         let mut handler = self.clone();
         let task: operit_host_api::HostRuntimeAsyncTask = Box::new(move || Box::pin(async move {
-            let output = running.clone().scope(context.clone().scope(async {
+            let output = running.clone().scope(taskContext.clone().scope(async {
                 operit_util::AppLogger::AppLogger::batch_future_file_writes(
-                    handler.executeInvocationInContext(&request, policy, &context),
+                    handler.executeInvocationInContext(&request, policy, &taskContext),
                 ).await
             })).await;
             running.finish(output);
@@ -1086,12 +1153,133 @@ impl AIToolHandler {
         if let Err(error) = scheduler.scheduleHostRuntimeBlockingAsyncTask("package-execution", task) {
             execution.finish(Err(error.to_string()));
         }
-        // The host owns the process. Leave the model idle until its command exits.
-        // Explicit short waits still support independent work and interactive control.
-        if toolName == "super_admin:terminal" && waitMs == PACKAGE_CALL_WAIT_MS {
-            return Ok(vec![execution.waitForExit(false).await]);
+        let receipt = manager.wait(&[execution.clone()], scheduler.as_ref(), waitMs, false).await?;
+        let isRunningReceipt = receipt.result.modelData().toBusinessValue()
+            .get("status").and_then(Value::as_str) == Some("running");
+        if toolName == "super_admin:terminal" && isRunningReceipt {
+            // The shell keeps running independently. Let the current AI turn finish;
+            // completion will be delivered as hidden input to the same conversation.
+            if let Err(error) = Self::scheduleBackgroundTerminalResume(
+                context, execution, manager, scheduler,
+            ) {
+                operit_util::AppLogger::AppLogger::e("PackageTerminalResume", &error);
+            }
         }
-        Ok(vec![manager.wait(&[execution], scheduler.as_ref(), waitMs, false).await?])
+        Ok(vec![receipt])
+    }
+
+    /// Delivers a completed one-shot terminal job as hidden input after its originating chat is idle.
+    fn scheduleBackgroundTerminalResume(
+        context: ToolInvocationContext,
+        execution: Arc<crate::PackageExecution::PackageExecution>,
+        manager: Arc<crate::PackageExecution::PackageExecutionManager>,
+        scheduler: Arc<dyn operit_host_api::HostRuntimeTaskSchedulerHost>,
+    ) -> Result<(), String> {
+        let turn = context
+            .turnSnapshot()
+            .ok_or("Background terminal resume requires an AI turn")?;
+        let chatId = turn
+            .callerChatId
+            .clone()
+            .ok_or("Background terminal resume requires a chat")?;
+        let participantId = turn.callerParticipantId.clone();
+        let support = context.host().runtimeSupport();
+        let taskScheduler = scheduler.clone();
+        scheduler
+            .scheduleHostRuntimeCooperativeAsyncTask(
+                "package-terminal-resume",
+                Box::new(move || {
+                    Box::pin(async move {
+                        execution.waitForCompletion().await;
+                        if execution.isFinalDelivered() {
+                            return;
+                        }
+                        let notice = match backgroundTerminalCompletionMessage(
+                            &manager,
+                            execution.clone(),
+                            taskScheduler.as_ref(),
+                        )
+                        .await
+                        {
+                            Ok(notice) => notice,
+                            Err(error) => {
+                                operit_util::AppLogger::AppLogger::e(
+                                    "PackageTerminalResume",
+                                    &error,
+                                );
+                                return;
+                            }
+                        };
+                        let request = RuntimeChatSendRequest {
+                            slot: RuntimeChatSlot::MAIN,
+                            participantId,
+                            chatId: Some(chatId.clone()),
+                            message: notice,
+                            proxySenderName: None,
+                            attachments: Vec::new(),
+                            replyToMessageTimestamp: None,
+                            turnOptions: operit_model::ChatTurnOptions::ChatTurnOptions {
+                                hideUserMessage: true,
+                                notifyReply: Some(false),
+                                ..Default::default()
+                            },
+                        };
+                        loop {
+                            match support.chatAgentStatus(&chatId) {
+                                Ok(status) if status.isProcessing => {
+                                    if let Err(error) =
+                                        taskScheduler.waitForHostRuntimeDelay(500).await
+                                    {
+                                        operit_util::AppLogger::AppLogger::e(
+                                            "PackageTerminalResume",
+                                            &error.message,
+                                        );
+                                        return;
+                                    }
+                                    continue;
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    operit_util::AppLogger::AppLogger::e(
+                                        "PackageTerminalResume",
+                                        &error,
+                                    );
+                                    return;
+                                }
+                            }
+                            match support.sendChatMessage(request.clone()).await {
+                                Ok(_) => return,
+                                Err(error)
+                                    if support
+                                        .chatAgentStatus(&chatId)
+                                        .is_ok_and(|status| status.isProcessing) =>
+                                {
+                                    if let Err(delayError) =
+                                        taskScheduler.waitForHostRuntimeDelay(500).await
+                                    {
+                                        operit_util::AppLogger::AppLogger::e(
+                                            "PackageTerminalResume",
+                                            &delayError.message,
+                                        );
+                                        return;
+                                    }
+                                    let _ = error;
+                                }
+                                Err(error) => {
+                                    operit_util::AppLogger::AppLogger::e(
+                                        "PackageTerminalResume",
+                                        &error,
+                                    );
+                                    return;
+                                }
+                            }
+                        }
+                    })
+                }),
+            )
+            .map_err(|error| {
+                format!("Background terminal resume scheduling failed: {}", error.message)
+            })
     }
 
     /// Executes under the native caller context and dispatches lifecycle hooks only for AI requests.

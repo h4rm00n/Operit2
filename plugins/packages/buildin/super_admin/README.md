@@ -12,10 +12,14 @@ the selected profile's VFS mapping. Variables, exports and `cd` do not persist
 across calls. The process's actual exit status decides command completion.
 
 The tool consumes `Tools.System.terminal.runStream` until actual completion.
-The outer package call waits up to 20 seconds across the entire operation; if
-still running it returns `execution_id`. Use `package_wait` to collect subsequent
-output and the final result. Proxy `timeout_ms: 0` requests immediate background
-execution. No separate terminal wait tool or foreground deadline is used.
+The outer package call waits up to 20 seconds across the entire operation. If
+the command is still running, it returns a running receipt and continues outside
+the current AI turn. The host waits for the process completion event, sends the
+final result into the same chat as hidden input, and resumes the AI. The model
+must not call `package_wait`, poll, or rerun that terminal command. Proxy
+`timeout_ms: 0` requests immediate background execution; completion still wakes
+the same chat. Other package tools retain the normal `package_wait` behavior.
+No separate terminal wait tool or foreground deadline is used.
 Start events expose `sessionId` for `get_screen`, `input` and `close`. Streamed
 events and final results omit submitted scripts and internal SDK metadata.
 Command output is delivered in chunk events only. The final AI result contains

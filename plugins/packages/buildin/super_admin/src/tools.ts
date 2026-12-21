@@ -142,8 +142,8 @@ type PersistedTerminalOutput = {
                 "targetParameter": "command"
             },
             "description": {
-                "zh": "项目命令首选。传 command，可选 cwd、profileId，默认使用已选终端。直接返回输出及 exitCode，超长输出附 output_saved_to。默认等待进程退出后自动继续，不需要轮询。结束后自动关闭。显式短等待返回 running 时用 execution_id 调用 package_wait。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
-                "en": "Preferred for commands. Pass command, optional cwd and profileId. Streams output, returns exitCode and output_saved_to for long output. The model resumes on exit without polling. Closes on completion. If running, pass execution_id to package_wait. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
+                "zh": "项目命令首选。传 command，可选 cwd、profileId，默认使用已选终端。20 秒内完成就直接返回输出及 exitCode，超长输出附 output_saved_to。超过等待时间会转到后台，AI 可结束当前轮；命令结束后宿主自动把完整结果送回同一对话并续接任务，不要对该命令调用 package_wait 或重跑。结束后自动关闭。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
+                "en": "Preferred for commands. Pass command, optional cwd and profileId. Commands finishing within 20 seconds return output and exitCode directly, with output_saved_to for long output. Longer commands continue in the background; the AI can finish its turn and the host sends the final result back to the same chat to resume the task. Do not call package_wait or rerun that command. Closes on completion. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
             },
             "parameters": [
                 {

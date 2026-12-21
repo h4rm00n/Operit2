@@ -1,5 +1,7 @@
 // ignore_for_file: file_names
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:operit_ui/operit_ui.dart' show ThemePreferenceDefaults;
 import 'package:flutter/material.dart';
@@ -26,6 +28,7 @@ import 'ChatLayoutMetrics.dart';
 import 'ChatMultiSelectBar.dart';
 import 'ChatScrollNavigator.dart';
 import 'MessageContextMenu.dart';
+import 'workspace/terminal/WorkspaceTerminalSessions.dart';
 import 'share/ChatShareImageGenerator.dart';
 import 'share/ChatShareImagePreviewDialog.dart';
 import 'style/input/agent/AgentChatInputSection.dart';
@@ -257,106 +260,110 @@ class ChatScreenContent extends StatelessWidget {
             child: Column(
               children: <Widget>[
                 Expanded(
-                  child:
-                      ValueListenableSelector<
-                        core_proxy.InputProcessingState,
-                        bool
-                      >(
-                        valueListenable: inputProcessingStateListenable,
-                        select: (state) =>
-                            state.isProcessing &&
-                            !inputProcessingStatusExcluded(state),
-                        builder: (context, hasVisibleStatus) {
-                          final statusLaneInset =
-                              _inputProcessingStatusLaneInset(
-                                themePreferenceSnapshot,
-                                hasVisibleStatus: hasVisibleStatus,
-                              );
-                          return ValueListenableBuilder<List<ChatUiMessage>>(
-                            valueListenable: messagesListenable,
-                            builder: (context, _, _) => Stack(
-                              fit: StackFit.expand,
-                              children: <Widget>[
-                                IgnorePointer(
-                                  ignoring: isPreparingChatSwitch,
-                                  child: _StableChatTranscriptInsets(
-                                    child: Opacity(
-                                      opacity: isPreparingChatSwitch ? 0 : 1,
-                                      child: _buildChatArea(
-                                        context,
-                                        bottomContentInset: statusLaneInset,
-                                        keyboardBottomInset:
-                                            keyboardBottomInset,
+                  child: _RunningTerminalSessionsBuilder(
+                    chatId: currentChatId,
+                    builder: (context, hasRunningTerminal) =>
+                        ValueListenableBuilder<core_proxy.InputProcessingState>(
+                          valueListenable: inputProcessingStateListenable,
+                          builder: (context, state, _) {
+                            final hasVisibleStatus =
+                                (state.isProcessing &&
+                                    !inputProcessingStatusExcluded(state)) ||
+                                (hasRunningTerminal && !state.isProcessing);
+                            final statusLaneInset =
+                                _inputProcessingStatusLaneInset(
+                                  themePreferenceSnapshot,
+                                  hasVisibleStatus: hasVisibleStatus,
+                                );
+                            return ValueListenableBuilder<List<ChatUiMessage>>(
+                              valueListenable: messagesListenable,
+                              builder: (context, _, _) => Stack(
+                                fit: StackFit.expand,
+                                children: <Widget>[
+                                  IgnorePointer(
+                                    ignoring: isPreparingChatSwitch,
+                                    child: _StableChatTranscriptInsets(
+                                      child: Opacity(
+                                        opacity: isPreparingChatSwitch ? 0 : 1,
+                                        child: _buildChatArea(
+                                          context,
+                                          bottomContentInset: statusLaneInset,
+                                          keyboardBottomInset:
+                                              keyboardBottomInset,
+                                        ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                Positioned.fill(
-                                  child: IgnorePointer(
-                                    child: NewChatIntroOverlay(
-                                      currentChatId: currentChatId,
-                                      isChatEmpty:
-                                          !loading &&
-                                          messages.isEmpty &&
-                                          errorMessage == null,
-                                      isSwitching:
-                                          loading || isPreparingChatSwitch,
-                                    ),
-                                  ),
-                                ),
-                                if (!isPreparingChatSwitch &&
-                                    statusLaneInset > 0)
-                                  Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    bottom: 0,
-                                    child: _buildInputProcessingStatusLane(
-                                      themePreferenceSnapshot,
-                                      textStyle: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: theme.colorScheme.onSurface
-                                                .withValues(alpha: 0.8),
-                                          ),
-                                    ),
-                                  ),
-                                // Keep the outgoing transcript mounted but hide
-                                // it while the target chat is being prepared.
-                                // The opaque surface prevents the previous chat
-                                // from showing through, while the delayed,
-                                // stable spinner avoids flashing on quick
-                                // switches. History-window loads never set this
-                                // switch state.
-                                if (isPreparingChatSwitch)
                                   Positioned.fill(
                                     child: IgnorePointer(
-                                      child: ColoredBox(
-                                        color: theme.scaffoldBackgroundColor,
-                                        child: AnimatedOpacity(
-                                          opacity: showChatSwitchLoading
-                                              ? 1
-                                              : 0,
-                                          duration: const Duration(
-                                            milliseconds: 140,
-                                          ),
-                                          curve: Curves.easeOut,
-                                          child: const M3LoadingPane(
-                                            key: ValueKey<String>(
-                                              'chat-switch-loading',
+                                      child: NewChatIntroOverlay(
+                                        currentChatId: currentChatId,
+                                        isChatEmpty:
+                                            !loading &&
+                                            messages.isEmpty &&
+                                            errorMessage == null,
+                                        isSwitching:
+                                            loading || isPreparingChatSwitch,
+                                      ),
+                                    ),
+                                  ),
+                                  if (!isPreparingChatSwitch &&
+                                      !isMultiSelectMode &&
+                                      themePreferenceSnapshot
+                                          .showInputProcessingStatus)
+                                    Positioned(
+                                      left: 0,
+                                      right: 0,
+                                      bottom: 0,
+                                      child: _buildInputProcessingStatusLane(
+                                        themePreferenceSnapshot,
+                                        textStyle: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: theme.colorScheme.onSurface
+                                                  .withValues(alpha: 0.8),
                                             ),
-                                            size: 64,
-                                            duration: Duration(
-                                              milliseconds: 2400,
+                                        hasRunningTerminal: hasRunningTerminal,
+                                      ),
+                                    ),
+                                  // Keep the outgoing transcript mounted but hide
+                                  // it while the target chat is being prepared.
+                                  // The opaque surface prevents the previous chat
+                                  // from showing through, while the delayed,
+                                  // stable spinner avoids flashing on quick
+                                  // switches. History-window loads never set this
+                                  // switch state.
+                                  if (isPreparingChatSwitch)
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: ColoredBox(
+                                          color: theme.scaffoldBackgroundColor,
+                                          child: AnimatedOpacity(
+                                            opacity: showChatSwitchLoading
+                                                ? 1
+                                                : 0,
+                                            duration: const Duration(
+                                              milliseconds: 140,
+                                            ),
+                                            curve: Curves.easeOut,
+                                            child: const M3LoadingPane(
+                                              key: ValueKey<String>(
+                                                'chat-switch-loading',
+                                              ),
+                                              size: 64,
+                                              duration: Duration(
+                                                milliseconds: 2400,
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                              ],
-                            ),
-                          );
-                        },
-                      ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                  ),
                 ),
                 _ChatKeyboardLift(
                   keyboardInset: keyboardBottomInset,
@@ -634,6 +641,7 @@ class ChatScreenContent extends StatelessWidget {
   Widget _buildInputProcessingStatusLane(
     ThemePreferenceSnapshot snapshot, {
     required TextStyle? textStyle,
+    required bool hasRunningTerminal,
   }) {
     return Align(
       alignment: Alignment.bottomCenter,
@@ -647,11 +655,10 @@ class ChatScreenContent extends StatelessWidget {
           valueListenable: inputProcessingStateListenable,
           builder: (context, state, _) => InputProcessingStatusLane(
             visible:
-                state.isProcessing && !inputProcessingStatusExcluded(state),
+                (state.isProcessing && !inputProcessingStatusExcluded(state)) ||
+                (hasRunningTerminal && !state.isProcessing),
             isSummarizing: state.tag == 'Summarizing',
-            isTerminalCommand:
-                state.tag == 'ExecutingTool' &&
-                state.toolName == 'super_admin:terminal',
+            isBackgroundTerminal: hasRunningTerminal && !state.isProcessing,
             chatId: currentChatId,
             status: inputProcessingStatusText(context.l10n, state),
             textStyle: textStyle,
@@ -1030,6 +1037,63 @@ class _StableChatTranscriptInsets extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Keeps the status lane aware of one-shot background commands after the AI turn ends.
+class _RunningTerminalSessionsBuilder extends StatefulWidget {
+  const _RunningTerminalSessionsBuilder({
+    required this.chatId,
+    required this.builder,
+  });
+
+  final String? chatId;
+  final Widget Function(BuildContext context, bool hasRunningTerminal) builder;
+
+  @override
+  State<_RunningTerminalSessionsBuilder> createState() =>
+      _RunningTerminalSessionsBuilderState();
+}
+
+class _RunningTerminalSessionsBuilderState
+    extends State<_RunningTerminalSessionsBuilder> {
+  StreamSubscription<List<WorkspaceTerminalSessionInfo>>? _subscription;
+  List<WorkspaceTerminalSessionInfo> _sessions =
+      const <WorkspaceTerminalSessionInfo>[];
+
+  @override
+  void initState() {
+    super.initState();
+    _subscription = const WorkspaceTerminalSessions().watchSessions().listen(
+      (sessions) {
+        if (mounted) setState(() => _sessions = sessions);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Unable to follow active terminal sessions: $error');
+      },
+    );
+  }
+
+  bool get _hasRunningTerminal {
+    final chatId = widget.chatId?.trim();
+    if (chatId == null || chatId.isEmpty) return false;
+    final suffix = '_$chatId';
+    return _sessions.any(
+      (session) =>
+          session.commandRunning &&
+          session.sessionName.startsWith('super_admin_default_session_') &&
+          session.sessionName.endsWith(suffix),
+    );
+  }
+
+  @override
+  void dispose() {
+    unawaited(_subscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _hasRunningTerminal);
 }
 
 /// Forwards chat toast events into the window-level corner notice stack.

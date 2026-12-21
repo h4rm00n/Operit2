@@ -55,7 +55,7 @@ class InputProcessingStatusLane extends StatefulWidget {
     required this.status,
     required this.textStyle,
     this.isSummarizing = false,
-    this.isTerminalCommand = false,
+    this.isBackgroundTerminal = false,
     this.chatId,
   });
 
@@ -63,7 +63,7 @@ class InputProcessingStatusLane extends StatefulWidget {
   final String status;
   final TextStyle? textStyle;
   final bool isSummarizing;
-  final bool isTerminalCommand;
+  final bool isBackgroundTerminal;
   final String? chatId;
 
   @override
@@ -95,16 +95,17 @@ class _InputProcessingStatusLaneState extends State<InputProcessingStatusLane>
   void didUpdateWidget(covariant InputProcessingStatusLane oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible != widget.visible ||
-        oldWidget.isTerminalCommand != widget.isTerminalCommand) {
+        oldWidget.isBackgroundTerminal != widget.isBackgroundTerminal) {
       _syncAnimation();
     }
-    if (oldWidget.isTerminalCommand != widget.isTerminalCommand) {
+    if (oldWidget.isBackgroundTerminal != widget.isBackgroundTerminal ||
+        oldWidget.chatId != widget.chatId) {
       _syncTerminalSubscription();
     }
   }
 
   void _syncAnimation() {
-    if (widget.visible && widget.isTerminalCommand) {
+    if (widget.visible && widget.isBackgroundTerminal) {
       if (!_runningAnimation.isAnimating) _runningAnimation.repeat();
       return;
     }
@@ -113,7 +114,7 @@ class _InputProcessingStatusLaneState extends State<InputProcessingStatusLane>
   }
 
   void _syncTerminalSubscription() {
-    if (!widget.isTerminalCommand) {
+    if (!widget.isBackgroundTerminal) {
       unawaited(_terminalSubscription?.cancel());
       _terminalSubscription = null;
       _sessions = const <WorkspaceTerminalSessionInfo>[];
@@ -198,7 +199,7 @@ class _InputProcessingStatusLaneState extends State<InputProcessingStatusLane>
                 ),
                 child: !widget.visible
                     ? const SizedBox.shrink(key: ValueKey('hidden-status'))
-                    : widget.isTerminalCommand
+                    : widget.isBackgroundTerminal
                     ? _terminalStatusPill(context)
                     : _plainStatus(context),
               ),
@@ -310,8 +311,8 @@ String inputProcessingStatusText(
     'ExecutingPlan' => l10n.executingPlan,
     'ExecutingTool' when state.toolName == 'super_admin:terminal' =>
       l10n.localeName.startsWith('zh')
-          ? '终端命令正在运行，结束后自动继续'
-          : 'Terminal command running · Resuming on exit',
+          ? '正在执行终端命令'
+          : 'Executing terminal command',
     'ExecutingTool' => l10n.executingTool(state.toolName),
     'ProcessingToolResult' => l10n.processingToolResult(state.toolName),
     'ToolProgress' => _toolProgressStatusText(l10n, state),

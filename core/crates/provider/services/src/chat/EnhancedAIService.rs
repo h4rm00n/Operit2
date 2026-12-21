@@ -3321,7 +3321,7 @@ fn resolveToolDisplayName(tool: &RuntimeAITool) -> String {
 fn buildPackageProxyToolPrompt() -> ToolPrompt {
     ToolPrompt {
         name: "package_proxy".to_string(),
-        description: "Execute an activated package tool. super_admin:terminal resumes automatically on exit by default. Other calls wait up to 20 seconds. Completed calls return business results directly. Running work returns execution_id. Use package_wait to wait for completion. Read extra output pages only if needed.".to_string(),
+        description: "Execute an activated package tool. super_admin:terminal returns directly if it finishes within 20 seconds. If it returns status=running, finish this AI turn; the host will inject the final result into the same chat and resume the AI when the command exits. Do not call package_wait or rerun that terminal command. Other package calls may return execution_id; use package_wait for those. Read extra output pages only if needed.".to_string(),
         parameters: buildToolParametersJson(&[
             crate::chat::config::SystemToolPrompts::ToolParameterSchema {
                 name: "tool_name".to_string(),
@@ -3341,7 +3341,7 @@ fn buildPackageProxyToolPrompt() -> ToolPrompt {
             },
             crate::chat::config::SystemToolPrompts::ToolParameterSchema {
                 name: "timeout_ms".to_string(), value_type: "integer".to_string(),
-                description: "Foreground wait 0 to 20000 ms. For super_admin:terminal omit or use 20000 to sleep until exit. Expiry keeps the execution running; 0 returns immediately.".to_string(),
+                description: "Foreground wait budget, 0 to 20000 ms. For super_admin:terminal, a running receipt means the shell continues independently and completion will resume this chat automatically. Do not package_wait for it. For other package tools, use package_wait when a running receipt needs to be collected.".to_string(),
                 required: false, default: Some("20000".to_string()),
             },
         ]),
@@ -3364,7 +3364,7 @@ fn buildPackageProxyToolPrompt() -> ToolPrompt {
             },
             ToolParameterSchema {
                 name: "timeout_ms".to_string(), r#type: "integer".to_string(),
-                description: "Foreground wait from 0 to 20000 milliseconds, default 20000; expiry keeps execution running.".to_string(),
+                description: "Foreground wait from 0 to 20000 milliseconds, default 20000. For super_admin:terminal, a running receipt means completion will resume this chat automatically; do not package_wait for it. Use package_wait for other package tools that return running.".to_string(),
                 required: false, default: Some("20000".to_string()),
             },
         ]),

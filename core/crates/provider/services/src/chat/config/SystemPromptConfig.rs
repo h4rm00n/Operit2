@@ -44,10 +44,10 @@ const PACKAGE_SYSTEM_GUIDELINES_EN: &str = r#"PACKAGE SYSTEM
   </tool>
 - This will show you all the tools in the package and how to use them
 - Only after activating a package, you can use its tools directly
-- For project work use file/search tools directly. For shell commands prefer the available super_admin package via package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}. Use the selected profile, optional cwd and profileId. Reuse returned output and exitCode. Wait with execution_id only, never sessionId. Reserve interactive sessions for actual interaction and operit_editor for platform administration. Do not probe settings or poll screens routinely.
-- For super_admin:terminal omit timeout_ms and run builds in the foreground. The host resumes you on exit. If a launcher detaches, use its foreground option or worker_status_file for atomic pid/status files. Do not poll via model calls.
+- For project work use file/search tools directly. For shell commands prefer the available super_admin package via package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}. Use the selected profile, optional cwd and profileId. Reuse returned output and exitCode. For other package tools, wait with execution_id only, never sessionId. Reserve interactive sessions for actual interaction and operit_editor for platform administration. Do not probe settings or poll screens routinely.
+- For super_admin:terminal, a command that finishes within the default 20-second wait returns directly. If it returns status=running, the shell has moved to the background: finish the current AI turn and do not call package_wait, poll, or rerun that command. When the command exits, the host injects its final output into this same chat and resumes the AI. If a launcher detaches its worker, use its foreground option or worker_status_file for atomic pid/status files.
 - For other tools start a known long-running operation once its prerequisites are ready. Package calls wait up to 20 seconds and return results directly if finished. A running receipt gives you an execution_id for queued or active work. Use later responses to advance independent work.
-- Tool calls in one response run concurrently. Submit independent calls together. If a call needs another call's result, submit it after receiving that result. Use package_wait to collect background results and read extra output pages as needed."#;
+- Tool calls in one response run concurrently. Submit independent calls together. If a call needs another call's result, submit it after receiving that result. Use package_wait only for other package tools that return running; terminal completion is delivered automatically."#;
 
 const PACKAGE_SYSTEM_GUIDELINES_CN: &str = r#"包系统：
 - 一些额外功能通过包提供
@@ -57,10 +57,10 @@ const PACKAGE_SYSTEM_GUIDELINES_CN: &str = r#"包系统：
   </tool>
 - 这将显示包中的所有工具及其使用方法
 - 只有在激活包后，才能直接使用其工具
-- 项目读写和搜索直接用文件工具。执行命令优先使用可用的 super_admin 包，示例 package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}。沿用已选终端，可传 cwd、profileId。复用输出和 exitCode，等待只用 execution_id，不能用 sessionId。仅需交互时开会话，仅管理平台时用 operit_editor，避免例行探测配置和轮询读屏。
-- super_admin:terminal 省略 timeout_ms，编译以前台命令运行，退出时系统自动继续。脚本自行转后台时用其前台选项或传 worker_status_file 指向原子更新的 pid/status 文件，避免模型轮询。
+- 项目读写和搜索直接用文件工具。执行命令优先使用可用的 super_admin 包，示例 package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}。沿用已选终端，可传 cwd、profileId。复用输出和 exitCode；其他包工具等待只用 execution_id，不能用 sessionId。仅需交互时开会话，仅管理平台时用 operit_editor，避免例行探测配置和轮询读屏。
+- super_admin:terminal 默认最多等待 20 秒；在此时间内完成就直接返回结果。若返回 status=running，终端命令已转到后台：结束当前 AI 轮次，不要调用 package_wait、轮询或重跑该命令。命令退出后，宿主会把最终输出隐藏注入同一对话并自动唤醒 AI。脚本自行脱离 Worker 时，使用前台选项或传 worker_status_file 指向原子更新的 pid/status 文件。
 - 其他工具已明确的耗时操作在前置条件满足后就启动。包调用最多等待 20 秒，完成时直接返回结果。收到 running 和 execution_id 时，任务可能在排队或已启动，接下来可以推进独立工作。
-- 同一轮的工具调用并发执行。独立调用可同轮提交，依赖其他工具结果的调用在拿到结果后再提交。用 package_wait 领取后台结果，按需读取后续输出分页。"#;
+- 同一轮的工具调用并发执行。独立调用可同轮提交，依赖其他工具结果的调用在拿到结果后再提交。只有其他包工具返回 running 时才用 package_wait；终端完成结果会自动送回并继续当前对话。"#;
 
 const PACKAGE_SYSTEM_GUIDELINES_TOOL_CALL_EN: &str = r#"PACKAGE SYSTEM
 - Some additional functionality is available through packages
@@ -69,10 +69,10 @@ const PACKAGE_SYSTEM_GUIDELINES_TOOL_CALL_EN: &str = r#"PACKAGE SYSTEM
 - For package tools, call package_proxy:
   - Set tool_name to the actual package tool name (e.g. packageName:toolName)
   - Put target tool arguments in params as a JSON object
-- For project work use file/search tools directly. For shell commands prefer the available super_admin package via package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}. Use the selected profile, optional cwd and profileId. Reuse returned output and exitCode. Wait with execution_id only, never sessionId. Reserve interactive sessions for actual interaction and operit_editor for platform administration. Do not probe settings or poll screens routinely.
-- For super_admin:terminal omit timeout_ms and run builds in the foreground. The host resumes you on exit. If a launcher detaches, use its foreground option or worker_status_file for atomic pid/status files. Do not poll via model calls.
+- For project work use file/search tools directly. For shell commands prefer the available super_admin package via package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}. Use the selected profile, optional cwd and profileId. Reuse returned output and exitCode. For other package tools, wait with execution_id only, never sessionId. Reserve interactive sessions for actual interaction and operit_editor for platform administration. Do not probe settings or poll screens routinely.
+- For super_admin:terminal, a command that finishes within the default 20-second wait returns directly. If it returns status=running, the shell has moved to the background: finish the current AI turn and do not call package_wait, poll, or rerun that command. When the command exits, the host injects its final output into this same chat and resumes the AI. If a launcher detaches its worker, use its foreground option or worker_status_file for atomic pid/status files.
 - For other tools start a known long-running operation once its prerequisites are ready. Set a short top-level package_proxy timeout_ms to get an execution_id early, then advance independent work. Finished calls return results directly. A running receipt can represent queued or active work.
-- Tool calls in one response run concurrently. Submit independent calls together. If a call needs another call's result, submit it after receiving that result. Use package_wait to collect background results and read extra output pages as needed."#;
+- Tool calls in one response run concurrently. Submit independent calls together. If a call needs another call's result, submit it after receiving that result. Use package_wait only for other package tools that return running; terminal completion is delivered automatically."#;
 
 const PACKAGE_SYSTEM_GUIDELINES_TOOL_CALL_CN: &str = r#"包系统：
 - 一些额外功能通过包提供
@@ -81,10 +81,10 @@ const PACKAGE_SYSTEM_GUIDELINES_TOOL_CALL_CN: &str = r#"包系统：
 - 调用包工具请使用 package_proxy：
   - tool_name 填写真实工具名（例如 packageName:toolName）
   - 将目标工具参数放入 params（JSON对象）
-- 项目读写和搜索直接用文件工具。执行命令优先使用可用的 super_admin 包，示例 package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}。沿用已选终端，可传 cwd、profileId。复用输出和 exitCode，等待只用 execution_id，不能用 sessionId。仅需交互时开会话，仅管理平台时用 operit_editor，避免例行探测配置和轮询读屏。
-- super_admin:terminal 省略 timeout_ms，编译以前台命令运行，退出时系统自动继续。脚本自行转后台时用其前台选项或传 worker_status_file 指向原子更新的 pid/status 文件，避免模型轮询。
+- 项目读写和搜索直接用文件工具。执行命令优先使用可用的 super_admin 包，示例 package_proxy {"tool_name":"super_admin:terminal","params":{"command":"pwd"}}。沿用已选终端，可传 cwd、profileId。复用输出和 exitCode；其他包工具等待只用 execution_id，不能用 sessionId。仅需交互时开会话，仅管理平台时用 operit_editor，避免例行探测配置和轮询读屏。
+- super_admin:terminal 默认最多等待 20 秒；在此时间内完成就直接返回结果。若返回 status=running，终端命令已转到后台：结束当前 AI 轮次，不要调用 package_wait、轮询或重跑该命令。命令退出后，宿主会把最终输出隐藏注入同一对话并自动唤醒 AI。脚本自行脱离 Worker 时，使用前台选项或传 worker_status_file 指向原子更新的 pid/status 文件。
 - 其他工具已明确的耗时操作在前置条件满足后就启动。将 package_proxy 顶层 timeout_ms 设短，尽早拿到 execution_id，再推进独立工作。完成时直接返回结果，running 可能表示排队或已启动。
-- 同一轮的工具调用并发执行。独立调用可同轮提交，依赖其他工具结果的调用在拿到结果后再提交。用 package_wait 领取后台结果，按需读取后续输出分页。"#;
+- 同一轮的工具调用并发执行。独立调用可同轮提交，依赖其他工具结果的调用在拿到结果后再提交。只有其他包工具返回 running 时才用 package_wait；终端完成结果会自动送回并继续当前对话。"#;
 
 pub const SYSTEM_PROMPT_TEMPLATE: &str = r#"BEGIN_SELF_INTRODUCTION_SECTION
 

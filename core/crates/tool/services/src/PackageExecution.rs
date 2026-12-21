@@ -433,6 +433,24 @@ impl PackageExecution {
         CURRENT_EXECUTION.scope(self, future).await
     }
 
+    /// Waits for the package invocation itself, without polling or consuming its receipt output.
+    pub async fn waitForCompletion(&self) {
+        loop {
+            let completed = self.completed.notified();
+            tokio::pin!(completed);
+            completed.as_mut().enable();
+            if self.isFinished() {
+                return;
+            }
+            completed.await;
+        }
+    }
+
+    /// Reports whether a completed receipt was already delivered to an explicit waiter.
+    pub(crate) fn isFinalDelivered(&self) -> bool {
+        self.state.lock().expect("Package execution is poisoned").finalDelivered
+    }
+
     /// Captures a callback while the package invocation is scoped, before entering its JS engine.
     pub fn outputCallback() -> Option<Arc<dyn Fn(String) + Send + Sync>> {
         CURRENT_EXECUTION.try_with(|execution| {
