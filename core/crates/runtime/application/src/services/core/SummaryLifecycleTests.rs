@@ -91,7 +91,7 @@ fn generated_summary_follows_source_chat_and_rejects_edited_history() {
                     chatId: source.clone(), configuration: configuration.clone(),
                     participantId: Some("model:chat".into()), promptFunctionType: PromptFunctionType::CHAT,
                     chatProviderIdOverride: Some("fixture".into()), chatModelIdOverride: Some("fixture-model".into()),
-                    autoContinue: scenario == "empty-auto", trigger: None,
+                    autoContinue: scenario == "empty-auto", trigger: None, compressionMode: SummaryCompressionMode::Minimal,
                 };
                 if matches!(scenario, "empty" | "empty-auto" | "limit") {
                     let limit = scenario == "limit";
