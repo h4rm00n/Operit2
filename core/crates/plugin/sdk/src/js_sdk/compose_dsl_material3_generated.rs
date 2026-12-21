@@ -1377,6 +1377,8 @@ pub struct ComposeGeneratedSuggestionChipProps {
 }
 /// Properties configuring a selectable tab with custom content and controlled selection state.
 pub struct ComposeGeneratedTabProps {
+    /// Accessible name announced for this tab; hosts with native position labels may suppress them when supplied.
+    pub semanticsLabel: Option<String>,
     /// Common layout, sizing, semantics, and modifier properties applied to this node.
     pub base_compose_common_props: ComposeCommonProps,
     /// Child nodes rendered inside the component.
