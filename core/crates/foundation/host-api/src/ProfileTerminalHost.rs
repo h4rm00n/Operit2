@@ -218,7 +218,7 @@ impl ProfileTerminalHost {
             .sessions
             .get(id)
             .cloned()
-            .ok_or_else(|| HostError::new(format!("Terminal session is not registered: {id}")))
+            .ok_or_else(|| HostError::new(format!("Terminal session is not registered: {id}. Check active sessions or reopen an interactive session. For a single command use super_admin:terminal when available.")))
     }
 
     /// Opens a named session in its exact configured implementation.
@@ -715,7 +715,7 @@ impl TerminalHost for ProfileTerminalHost {
         let host = state
             .sessions
             .get(id)
-            .ok_or_else(|| HostError::new(format!("Terminal session is not registered: {id}")))?;
+            .ok_or_else(|| HostError::new(format!("Terminal session is not registered: {id}. Check active sessions or reopen an interactive session. For a single command use super_admin:terminal when available.")))?;
         let result = host.closeSession(id)?;
         Self::forget(state, id);
         Ok(result)
@@ -730,7 +730,7 @@ impl TerminalHost for ProfileTerminalHost {
         let host = state
             .sessions
             .get(id)
-            .ok_or_else(|| HostError::new(format!("Terminal session is not registered: {id}")))?;
+            .ok_or_else(|| HostError::new(format!("Terminal session is not registered: {id}. Check active sessions or reopen an interactive session. For a single command use super_admin:terminal when available.")))?;
         let result = host.closeSessionIfIdle(id, &actual)?;
         Self::forget(state, id);
         Ok(result)

@@ -141,8 +141,8 @@ type PersistedTerminalOutput = {
                 "targetParameter": "command"
             },
             "description": {
-                "zh": "一次性执行脚本，结束后自动关闭。返回 running 时用 execution_id 调用 package_wait。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
-                "en": "Run a script once and close on completion. If running, pass execution_id to package_wait. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
+                "zh": "项目命令首选。传 command，可选 cwd、profileId，默认使用已选终端。直接返回输出及 exitCode，超长输出附 output_saved_to。结束后自动关闭。返回 running 时用 execution_id 调用 package_wait。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
+                "en": "Preferred for commands. Pass command, optional cwd and profileId. Streams output, returns exitCode and output_saved_to for long output. Closes on completion. If running, pass execution_id to package_wait. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
             },
             "parameters": [
                 {
@@ -241,7 +241,8 @@ type PersistedTerminalOutput = {
                     },
                     "type": "string",
                     "required": true
-                }
+                },
+                {"name":"tail_chars","type":"number","required":false,"description":"Visible screen tail in characters, 1–12000, default 4000. For commands prefer terminal with command, cwd and profileId."}
             ]
         },
         {
@@ -428,7 +429,11 @@ const superAdmin = (function () {
      * Gets the visible screen content for a terminal session.
      * @param sessionId - Target session ID.
      */
-    async function get_screen(params: TerminalSessionParams) {
+    async function get_screen(params: TerminalSessionParams & { tail_chars?: number }) {
+        const limit = params.tail_chars ?? 4000;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 12000) {
+            throw new Error("tail_chars must be an integer from 1 to 12000");
+        }
         await manageSessions({ action: "acquire_session", sessionId: params.sessionId });
         try {
             const sessionId = params.sessionId;
@@ -438,7 +443,9 @@ const superAdmin = (function () {
                 terminalType: result.terminalType,
                 rows: result.rows,
                 cols: result.cols,
-                content: result.content,
+                content: result.content.slice(-limit),
+                truncated: result.content.length > limit,
+                totalChars: result.content.length,
                 commandRunning: result.commandRunning
             };
         }
