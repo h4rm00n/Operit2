@@ -1,4 +1,4 @@
-import type { ComposeDslContext, ComposeNode } from "../../../../../types/v200/compose-dsl.js";
+import type { ComposeDslContext, ComposeNode } from "../../../../../types/v201/compose-dsl.js";
 import { queueKey, queuePath, type Pending, type Change } from "../delivery.js";
 import { errorText } from "../model.js";
 

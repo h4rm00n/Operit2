@@ -41,7 +41,7 @@ export async function team(self: string, request: TeamRequest, send: Deliver, mu
   const name = (id: string) => agents.get(id)?.name ?? "主代理";
   if (action === "prompt" && members.length === 1) return "";
   // Use native submission receipts rather than trusting a sender label in the text.
-  let receiptData:import("../../../../types/v200/storage.js").Storage.Preferences | undefined;
+  let receiptData:import("../../../../types/v201/storage.js").Storage.Preferences | undefined;
   function origin(id: string, message: {sender:string; timestamp:number}) {
     const agent = agents.get(id);
     const source = message.sender === "ai" ? id :

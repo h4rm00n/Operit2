@@ -1,6 +1,6 @@
 import { Repository } from "./storage.js";
 import { errorText, requireText } from "./model.js";
-import type { Storage } from "../../../../types/v200/storage.js";
+import type { Storage } from "../../../../types/v201/storage.js";
 
 export interface Pending {
   id:string; target:string; to:string; from:string; name:string; relation:string;
