@@ -13,6 +13,7 @@ import { characterDirectory, registerDomainApis } from "./public-api";
 import { dispatch, connectDirectorySources } from "./service-runtime";
 import { registerUiContributionApis } from "./ui-contributions";
 
+import { registerMemoryJobHooks } from "./memory-jobs/hooks";
 import { registerMemoryRecallHook } from "./memory-recall";
 import { registerToolPolicies } from "./runtime-tools/policy";
 import { registerChatInitialization } from "./chat-lifecycle";
@@ -52,6 +53,7 @@ export function registerToolPkg(): boolean {
   registerDomainCommands();
   registerDomainApis();
   registerServiceLifecycle();
+  registerMemoryJobHooks();
   ToolPkg.registerSystemPromptComposeHook({ id: "character-active-memory", function: activeMemoryPrompt });
   registerMemoryRecallHook();
   registerToolPolicies();
