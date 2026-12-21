@@ -240,6 +240,18 @@ test('memory model failure retains a retryable job and does not reject reply or 
   assert.equal(f.state.settings.jobs.length, 0);
 });
 
+test('default coding prompt batches known sequential work and keeps large output in files', async () => {
+  const f = fixture();
+  const result = await f.send();
+  assert.match(result.systemPrompt, /一次终端调用运行简短脚本/);
+  assert.match(result.systemPrompt, /先检查结果再决定/);
+  assert.match(result.systemPrompt, /大输出保存在工作区或输出目录/);
+
+  await f.main.settingsRequest({ action: 'save', prompt: 'My own coding prompt', memoryEnabled: false });
+  const customized = await f.send();
+  assert.match(customized.systemPrompt, /^My own coding prompt/);
+});
+
 test('clearing coding context preserves the host system prompt and queues no memory work', async () => {
   const f = fixture();
   await f.send();
