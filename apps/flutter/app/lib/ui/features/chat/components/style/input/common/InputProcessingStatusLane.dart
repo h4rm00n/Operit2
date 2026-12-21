@@ -23,6 +23,7 @@ double inputProcessingProgress(core_proxy.InputProcessingState state) =>
 /// Identifies processing phases whose activity is already shown in the message.
 bool inputProcessingStatusExcluded(core_proxy.InputProcessingState state) =>
     switch (state.tag) {
+      'ExecutingTool' when state.toolName == 'super_admin:terminal' => false,
       'ExecutingTool' ||
       'ProcessingToolResult' ||
       'ToolProgress' ||
@@ -112,6 +113,10 @@ String inputProcessingStatusText(
     'Receiving' => l10n.receivingAiResponse,
     'Summarizing' => l10n.summarizingMemories,
     'ExecutingPlan' => l10n.executingPlan,
+    'ExecutingTool' when state.toolName == 'super_admin:terminal' =>
+      l10n.localeName.startsWith('zh')
+          ? '1 个 Shell 正在运行，结束后自动继续'
+          : '1 shell running · Resuming on exit',
     'ExecutingTool' => l10n.executingTool(state.toolName),
     'ProcessingToolResult' => l10n.processingToolResult(state.toolName),
     'ToolProgress' => _toolProgressStatusText(l10n, state),

@@ -110,7 +110,21 @@ impl StandardTerminalTools {
             self.filesystem.as_ref().ok_or_else(|| HostError::new("Workspace VFS is not configured for terminal tools"))?
                 .terminalWorkspace(host, &terminal, &terminalType, path, primary)
         };
-        let base = self.fileDirectory()?;
+        use operit_tools::tools::ToolPermissionSystem::{AiPermissionMode, ToolPermissionSystem};
+        let fullAccess = self.storage.as_ref().is_some_and(|storage| {
+            matches!(ToolPermissionSystem::withStorage(storage.clone()).getAiPermissionMode(),
+                Ok(AiPermissionMode::Full))
+        });
+        // Native absolute paths belong to the selected shell's own filesystem.
+        if fullAccess && cfg!(target_os = "android") {
+            if let Some(path) = cwd.filter(|path| path.starts_with('/') && !path.starts_with("/virtual/")) {
+                return host.openTerminalSession(&operit_host_api::TerminalSessionRequest {
+                    fullAccess, sessionName, terminal, terminalType, workingDir: Some(path.into()),
+                    remoteDirectory: None, workspaceDirectories: Vec::new(), command,
+                });
+            }
+        }
+        let base = self.sessionDirectory(fullAccess)?;
         let context = ToolExecutionManager::currentToolRuntimeContext();
         let folders = context.as_ref().map_or(&[][..], |context| context.workspaceFolders.as_slice());
         let requested = cwd.or_else(|| base.as_ref().map(|_| "."));
@@ -139,6 +153,7 @@ impl StandardTerminalTools {
             if let Ok((_, Some(native))) = resolve(folder, false) { mounts.insert(native); }
         }
         host.openTerminalSession(&operit_host_api::TerminalSessionRequest {
+            fullAccess,
             sessionName, terminal, terminalType, workingDir, remoteDirectory, workspaceDirectories: mounts.into_iter().collect(), command,
         })
     }
@@ -213,13 +228,17 @@ impl StandardTerminalTools {
     }
 
     fn fileDirectory(&self) -> HostResult<Option<String>> {
+        self.sessionDirectory(false)
+    }
+
+    fn sessionDirectory(&self, allowHome: bool) -> HostResult<Option<String>> {
         let Some(context) = ToolExecutionManager::currentToolRuntimeContext() else { return Ok(None); };
         let directory = if let Some(storage) = &self.storage {
             context.fileDirectory(storage.clone()).map_err(HostError::new)?
         } else {
             context.workspacePath.clone().filter(|p| !p.trim().is_empty())
         };
-        if directory.is_none() && context.callerChatId.is_some() {
+        if !allowHome && directory.is_none() && context.callerChatId.is_some() {
             return Err(HostError::new(
                 "Current chat file directory is unavailable; cannot start a terminal in the home directory",
             ));

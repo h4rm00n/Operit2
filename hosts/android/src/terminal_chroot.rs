@@ -1,10 +1,12 @@
-//! Drops the privileged mount bootstrap to the original app identity before guest execution.
+//! Enters the guest with the identity selected by the native terminal policy.
 
 use operit_host_api::{HostError, HostResult};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize, Serialize)]
 pub(crate) struct ChrootLaunch {
+    #[serde(default)]
+    pub retainRoot: bool,
     pub uid: u32,
     pub gid: u32,
     pub groups: Vec<u32>,
@@ -73,6 +75,7 @@ pub(crate) fn launch(
     }
     groups.truncate(count as usize);
     let launch = ChrootLaunch {
+        retainRoot: false,
         uid: unsafe { libc::getuid() },
         gid: unsafe { libc::getgid() },
         groups,
@@ -125,7 +128,7 @@ fn sealGuestDescriptors() -> HostResult<()> {
     Ok(())
 }
 
-/// Enters the rootfs using host code, drops all root credentials, then executes guest Bash.
+/// Enter the private rootfs before launching the selected guest shell.
 #[cfg(target_os = "android")]
 pub fn enter(rootfs: &str, request: &str) -> HostResult<()> {
     use std::ffi::CString;
@@ -184,7 +187,7 @@ pub fn enter(rootfs: &str, request: &str) -> HostResult<()> {
         .map(|text| text.as_ptr())
         .chain(std::iter::once(std::ptr::null()))
         .collect::<Vec<_>>();
-    // No guest executable or guest startup file is evaluated with root credentials.
+    // Only a full-access launch may retain the already authorized root transport.
     unsafe {
         if libc::geteuid() != 0 {
             return Err(HostError::new("Chroot bootstrap requires Root"));
@@ -192,7 +195,14 @@ pub fn enter(rootfs: &str, request: &str) -> HostResult<()> {
         sealGuestDescriptors()?;
         if libc::chroot(rootfs.as_ptr()) != 0
             || libc::chdir(c"/".as_ptr()) != 0
-            || libc::prctl(libc::PR_SET_KEEPCAPS, 0, 0, 0, 0) != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if launch.retainRoot {
+            libc::execve(arguments[0].as_ptr(), argv.as_ptr(), envp.as_ptr());
+            return Err(std::io::Error::last_os_error().into());
+        }
+        if libc::prctl(libc::PR_SET_KEEPCAPS, 0, 0, 0, 0) != 0
             || libc::setgroups(launch.groups.len(), launch.groups.as_ptr()) != 0
             || libc::setresgid(launch.gid, launch.gid, launch.gid) != 0
             || libc::setresuid(launch.uid, launch.uid, launch.uid) != 0
@@ -249,6 +259,7 @@ mod tests {
     #[test]
     fn validates_app_identity_and_preserves_supplementary_access() {
         let mut launch = ChrootLaunch {
+            retainRoot: false,
             uid: 10347,
             gid: 10347,
             groups: vec![3003, 50347],

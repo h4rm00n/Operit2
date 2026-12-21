@@ -449,6 +449,20 @@ impl PackageExecution {
         self.completed.notify_waiters();
     }
 
+    /// Suspend the tool continuation until the host finishes. Arm before checking
+    /// the result so a fast process cannot complete between the check and await.
+    pub(crate) async fn waitForExit(&self, forWait: bool) -> ToolResult {
+        loop {
+            let finished = self.completed.notified();
+            tokio::pin!(finished);
+            finished.as_mut().enable();
+            if self.isFinished() {
+                return self.receipt(forWait);
+            }
+            finished.await;
+        }
+    }
+
     /// Reports whether the invocation has finished, regardless of buffered output.
     fn isFinished(&self) -> bool {
         self.state.lock().expect("Package execution is poisoned").result.is_some()
@@ -627,6 +641,11 @@ impl crate::ToolExecutionManager::SharedToolExecutor for PackageWaitExecutor {
             .ok_or("Runtime task scheduler host is unavailable")?;
         Ok(crate::tools::ToolInvocation::prepareInvocation(request, checkAccess,
             crate::ToolExecutionManager::ToolEffect::READ, async move {
+                if let [execution] = executions.as_slice() {
+                    if execution.toolName == "super_admin:terminal" && !request.parameters.contains_key("timeout_ms") {
+                        return Ok(execution.waitForExit(true).await.result);
+                    }
+                }
                 Ok(manager.wait(&executions, scheduler.as_ref(), waitMs, true).await?.result)
             }))
     }

@@ -2,6 +2,7 @@ import { manageSessions } from "./sessions";
 import { TerminalProgress } from "./progress";
 
 type TerminalParams = {
+    worker_status_file?: string;
     command?: string;
     profileId?: string;
     cwd?: string;
@@ -141,8 +142,8 @@ type PersistedTerminalOutput = {
                 "targetParameter": "command"
             },
             "description": {
-                "zh": "项目命令首选。传 command，可选 cwd、profileId，默认使用已选终端。直接返回输出及 exitCode，超长输出附 output_saved_to。结束后自动关闭。返回 running 时用 execution_id 调用 package_wait。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
-                "en": "Preferred for commands. Pass command, optional cwd and profileId. Streams output, returns exitCode and output_saved_to for long output. Closes on completion. If running, pass execution_id to package_wait. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
+                "zh": "项目命令首选。传 command，可选 cwd、profileId，默认使用已选终端。直接返回输出及 exitCode，超长输出附 output_saved_to。默认等待进程退出后自动继续，不需要轮询。结束后自动关闭。显式短等待返回 running 时用 execution_id 调用 package_wait。运行中可用 sessionId 读屏、输入或终止。需要保留状态用 terminal_open。",
+                "en": "Preferred for commands. Pass command, optional cwd and profileId. Streams output, returns exitCode and output_saved_to for long output. The model resumes on exit without polling. Closes on completion. If running, pass execution_id to package_wait. Use sessionId for screen, input or close while running. Use terminal_open to preserve state."
             },
             "parameters": [
                 {
@@ -154,7 +155,8 @@ type PersistedTerminalOutput = {
                     "type": "string",
                     "required": true
                 },
-                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "工作区相对路径或节点://目录，默认 .。启动后该目录就是 .。", "en": "Workspace-relative path or node://folder (default .). The process starts there as ." } },
+                { "name": "worker_status_file", "type": "string", "required": false, "description": {"zh":"仅用于自行脱离的 POSIX 编译脚本。传原子更新的状态文件路径（如 _build/runtime/current-task），每行 key=value，须有 pid 和 status，等待新 Worker 的 success/failed/interrupted/timeout。","en":"Detached POSIX builds only. Atomic key=value status file with pid and status, e.g. _build/runtime/current-task. Wait for a new worker's success/failed/interrupted/timeout."} },
+                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "Android 完整权限支持终端内绝对路径。工作区相对路径或节点://目录，默认 .。启动后该目录就是 .。", "en": "Android Full access also accepts native absolute paths. Workspace-relative path or node://folder (default .). The process starts there as ." } },
                 {
                     "name": "profileId",
                     "description": {
@@ -180,7 +182,7 @@ type PersistedTerminalOutput = {
                 "en": "Open a persistent shell retaining variables, cd and foreground jobs. Use input and get_screen. No per-command exit status. Call close when done."
             },
             "parameters": [
-                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "工作区相对路径或节点://目录，默认 .。进入后 . 随 cd 改变。", "en": "Workspace-relative path or node://folder (default .). In this shell, . follows cd." } },
+                { "name": "cwd", "type": "string", "required": false, "description": { "zh": "Android 完整权限支持终端内绝对路径。工作区相对路径或节点://目录，默认 .。进入后 . 随 cd 改变。", "en": "Android Full access also accepts native absolute paths. Workspace-relative path or node://folder (default .). In this shell, . follows cd." } },
                 {
                     "name": "profileId",
                     "description": {
@@ -348,6 +350,56 @@ const superAdmin = (function () {
         return { profileId, sessionName, sessionFamily: `${sessionName}_profile_${profileId}` };
     }
 
+    /** Keep the launcher session alive for scripts that publish a separate worker PID. */
+    function waitForWorker(command: string, file: string): string {
+        if (!file.trim() || file.includes("\0")) throw new Error("Invalid worker_status_file");
+        const quoted = "'" + file.replace(/'/g, "'\\''") + "'";
+        return `operit_status_file=${quoted}
+operit_field() {
+    printf '%s\\n' "$1" | sed -n "s/^$2=//p" | head -n 1
+}
+operit_old=$(cat 2>/dev/null < "$operit_status_file" || :)
+operit_old_pid=$(operit_field "$operit_old" pid)
+if [ "$(operit_field "$operit_old" status)" = running ] && [ -n "$operit_old_pid" ]; then
+    case "$operit_old_pid" in
+        *[!0-9]*) ;;
+        *) if kill -0 "$operit_old_pid" 2>/dev/null; then echo "Worker already running: $operit_old_pid" >&2; exit 1; fi ;;
+    esac
+fi
+(
+${command}
+)
+operit_rc=$?
+[ "$operit_rc" = 0 ] || exit "$operit_rc"
+operit_worker=
+operit_grace=30
+while :; do
+    operit_snapshot=$(cat 2>/dev/null < "$operit_status_file" || :)
+    operit_pid=$(operit_field "$operit_snapshot" pid)
+    case "$operit_pid" in
+        ''|0|*[!0-9]*) operit_pid= ;;
+    esac
+    if [ -n "$operit_pid" ] && [ "$operit_pid" != "$operit_old_pid" ]; then
+        if [ -n "$operit_worker" ] && [ "$operit_worker" != "$operit_pid" ]; then
+            echo "Worker identity changed" >&2
+            exit 1
+        fi
+        operit_worker=$operit_pid
+        case "$(operit_field "$operit_snapshot" status)" in
+            success) echo "$operit_snapshot"; exit 0 ;;
+            failed|interrupted|timeout) echo "$operit_snapshot"; exit 1 ;;
+            running) if kill -0 "$operit_pid" 2>/dev/null; then operit_grace=3; fi ;;
+        esac
+    fi
+    operit_grace=$((operit_grace - 1))
+    if [ "$operit_grace" -le 0 ]; then
+        echo "No live worker or final status in $operit_status_file" >&2
+        exit 1
+    fi
+    sleep 1
+done`;
+    }
+
     /** Streams one command through completion while the package runtime owns foreground waiting. */
     async function terminal(params: TerminalParams) {
         let acquiredFamily: string | undefined;
@@ -361,7 +413,9 @@ const superAdmin = (function () {
             if (!params.command) {
                 throw new Error("命令不能为空");
             }
-            const command = params.command;
+            const command = params.worker_status_file === undefined
+                ? params.command
+                : waitForWorker(params.command, params.worker_status_file);
             const { profileId, sessionName, sessionFamily } = await selectProfile(params.profileId);
             await manageSessions({ action: "acquire_family", sessionName: sessionFamily });
             acquiredFamily = sessionFamily;

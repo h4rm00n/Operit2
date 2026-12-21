@@ -3321,7 +3321,7 @@ fn resolveToolDisplayName(tool: &RuntimeAITool) -> String {
 fn buildPackageProxyToolPrompt() -> ToolPrompt {
     ToolPrompt {
         name: "package_proxy".to_string(),
-        description: "Execute an activated package tool and wait up to 20 seconds. Completed calls return business results directly. Running work returns execution_id. Use package_wait to wait for completion. Read extra output pages only if needed.".to_string(),
+        description: "Execute an activated package tool. super_admin:terminal resumes automatically on exit by default. Other calls wait up to 20 seconds. Completed calls return business results directly. Running work returns execution_id. Use package_wait to wait for completion. Read extra output pages only if needed.".to_string(),
         parameters: buildToolParametersJson(&[
             crate::chat::config::SystemToolPrompts::ToolParameterSchema {
                 name: "tool_name".to_string(),
@@ -3341,7 +3341,7 @@ fn buildPackageProxyToolPrompt() -> ToolPrompt {
             },
             crate::chat::config::SystemToolPrompts::ToolParameterSchema {
                 name: "timeout_ms".to_string(), value_type: "integer".to_string(),
-                description: "Foreground wait from 0 to 20000 milliseconds, default 20000. Expiry keeps the execution running; 0 returns immediately.".to_string(),
+                description: "Foreground wait 0 to 20000 ms. For super_admin:terminal omit or use 20000 to sleep until exit. Expiry keeps the execution running; 0 returns immediately.".to_string(),
                 required: false, default: Some("20000".to_string()),
             },
         ]),

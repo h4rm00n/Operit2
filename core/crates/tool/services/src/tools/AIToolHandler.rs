@@ -1086,6 +1086,11 @@ impl AIToolHandler {
         if let Err(error) = scheduler.scheduleHostRuntimeBlockingAsyncTask("package-execution", task) {
             execution.finish(Err(error.to_string()));
         }
+        // The host owns the process. Leave the model idle until its command exits.
+        // Explicit short waits still support independent work and interactive control.
+        if toolName == "super_admin:terminal" && waitMs == PACKAGE_CALL_WAIT_MS {
+            return Ok(vec![execution.waitForExit(false).await]);
+        }
         Ok(vec![manager.wait(&[execution], scheduler.as_ref(), waitMs, false).await?])
     }
 
