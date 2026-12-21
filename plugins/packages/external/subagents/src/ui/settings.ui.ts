@@ -8,6 +8,11 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
   const colors = ctx.MaterialTheme.colorScheme;
   const [capacity, setCapacity] = ctx.useState<Capacity | null>("capacity", null);
   const [settings, setSettings] = ctx.useState<AgentSettings | null>("settings", null);
+  const [choices, setChoices] = ctx.useState<{providerId:string; providerName:string; modelId:string}[]>("choices", []);
+  async function loadModels() {
+    try { setChoices((await Tools.Models.listSummaries()).models.map(({providerId, providerName, modelId}) => ({providerId, providerName, modelId}))); }
+    catch (failure) { setError(errorText(failure)); }
+  }
   const [busy, setBusy] = ctx.useState("busy", false);
   const [error, setError] = ctx.useState("error", "");
   /** Loads both actual owner snapshots and surfaces host errors. */
@@ -72,6 +77,20 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         ctx.UI.Text({ text: settings === null ? "…" : `${settings.defaultWaitMs / 1000} ${text("seconds")}`, style: "titleMedium" }),
         ctx.UI.Button({ text: "+", enabled: !busy && settings !== null && settings.defaultWaitMs < 30000, onClick: () => { if (settings !== null) void update({ defaultWaitMs: Math.min(30000, settings.defaultWaitMs + 5000) }); } }),
       ]),
+    ]),
+    card("Settings", "代理协作", [
+      toggle("代理通信", "同一任务树内互发消息，下一次请求时提醒，不自动唤醒。", !!settings?.messages, messages => void update({ messages })),
+      toggle("按需继承上下文", "派发时选取父会话消息或补充背景。", !!settings?.context, context => void update({ context })),
+      toggle("互查聊天记录", "允许同一任务树内分页读取已保存的对话。", !!settings?.history, history => void update({ history })),
+      toggle("团队共享记忆", "同一主会话及其所有子代理可增删改查团队笔记。", !!settings?.memory, memory => void update({ memory })),
+      toggle("指定子代理模型", "新任务使用默认选择，派发时可指定其他已配置模型。", !!settings?.models, models => void update({ models })),
+      ...(settings?.models ? [
+        description(settings.defaultModel ? settings.defaultModel.providerId + " / " + settings.defaultModel.modelId : "跟随会话配置"),
+        ctx.UI.TextButton({ text: "加载可选模型", onClick: loadModels }),
+        ctx.UI.TextButton({ text: "跟随会话配置", enabled: !busy, onClick: () => update({ defaultModel: null }) }),
+        ...choices.map(m => ctx.UI.TextButton({ text: m.providerName + " / " + m.modelId, enabled: !busy,
+          onClick: () => update({ defaultModel: { providerId: m.providerId, modelId: m.modelId } }) })),
+      ] : []),
     ]),
     card("ViewList", text("chatDisplay"), [
       toggle(text("expandPanel"), text("expandPanelHint"), settings?.expandPanel ?? false, value => { void update({ expandPanel: value }); }),

@@ -990,7 +990,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
             .scheduleHostRuntimeAsyncTask("native-chat-send", Box::new(move || Box::pin(async move {
                 // Keep native lease cleanup armed even when finalization returns an actual error.
                 let _executionGuard = admitted.lease.requestGuard();
-                let result = runAdmittedChatTurn(holder.clone(), &admitted).await;
+                let result = runAdmittedChatTurn(holder.clone(), &admitted, &taskOwner).await;
                 let captured = {
                     let mut runtime = holder.lock().await;
                     runtime.getCore(admitted.slot.clone()).messageProcessingDelegate
@@ -1313,7 +1313,7 @@ async fn finalizeAdmittedChatSend(
 
 /// Executes an admitted native turn through the same real pipeline while keeping hooks and terminal waits outside Holder.
 async fn runAdmittedChatTurn(
-    holder: Arc<AsyncMutex<ChatRuntimeHolder>>, admitted: &AdmittedChatTurn,
+    holder: Arc<AsyncMutex<ChatRuntimeHolder>>, admitted: &AdmittedChatTurn, owner: &str,
 ) -> Result<operit_plugin_sdk::js_sdk::results::MessageSendResultData, String> {
     use std::sync::atomic::Ordering;
     use operit_plugin_sdk::js_sdk::chat::ChatInitialTurn;
@@ -1393,8 +1393,19 @@ async fn runAdmittedChatTurn(
             chatInputSubmitRequestedHandled: true, chatInputSubmittedHandled: true,
             notifyReply: Some(false), hideUserMessage, ..ChatTurnOptions::default()
         };
+        // Only this authenticated plugin's own managed sends can override its child model.
+        let mut selection = (None, None);
+        if owner == "com.operit.subagents" {
+            let target = operit_model::PluginExtensionTarget::PluginExtensionTarget::Chat { chatId: chatId.clone() };
+            if let Some(record) = core.chatHistoryDelegate.chatHistoryManager
+                .readPluginExtension(owner, &target).map_err(|error| error.to_string())? {
+                if let Some(pair) = record.get("modelChoice").filter(|v| v.is_object()) {
+                    selection = (pair["providerId"].as_str().map(str::to_owned), pair["modelId"].as_str().map(str::to_owned));
+                }
+            }
+        }
         core.startUserMessage(PromptFunctionType::CHAT, participantId, Some(chatId.clone()),
-            message, None, None, None, attachments, reply, options, Some(admitted.lease.clone()))
+            message, None, selection.0, selection.1, attachments, reply, options, Some(admitted.lease.clone()))
     };
     let submission = submission.await?;
     let cancellation = {

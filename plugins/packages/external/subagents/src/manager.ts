@@ -217,12 +217,16 @@ export class AgentManager {
     const creating = this.creatingChildren.get(request.parentChatId);
     this.creatingChildren.set(request.parentChatId, creating === undefined ? 1 : creating + 1);
     try {
+      if (request.modelChoice && !this.settings.models) throw new Error("子代理模型选择未开启");
+      const modelChoice = this.settings.models ? request.modelChoice ?? this.settings.defaultModel ?? null : null;
+      if (modelChoice && !(await Tools.Models.listSummaries()).models.some(m =>
+        m.providerId === modelChoice.providerId && m.modelId === modelChoice.modelId)) throw new Error("子代理模型不可用，请重新选择");
       const chatId = requireText(await this.chat.create(request.parentChatId), "created chatId");
       if (this.agents.has(chatId) || chatId === request.parentChatId) throw new Error("Native creation returned a reused conversation identity");
       const now = this.clock.now();
       const agent: Agent = {
         schemaVersion: 1, id: chatId, chatId, parentChatId: request.parentChatId,
-        name: request.name, task: request.task, participantId: request.participantId,
+        modelChoice, fromAgent: true, name: request.name, task: request.task, participantId: request.participantId,
         status: "running", runNumber: 1, lastInput: request.task,
         createdAt: now, updatedAt: now, error: null, result: null,
       };
@@ -273,7 +277,7 @@ export class AgentManager {
     const agent = this.current(execution.agentId);
     const request: Chat.SendRequest = {
       kind: "submit", chatId: agent.chatId, runtime: "main", notifyReply: false,
-      input: { text: agent.lastInput, attachments: [], replyToMessageTimestamp: null },
+      input: { text: agent.runNumber === 1 ? (this.agents.has(agent.parentChatId) ? "[父代理 " : "[主代理 ") + agent.parentChatId + "] " + agent.lastInput : agent.lastInput, attachments: [], replyToMessageTimestamp: null },
       turn: agent.participantId === null ? { kind: "execute" } : { kind: "execute", participantId: agent.participantId },
     };
     try {
@@ -306,6 +310,9 @@ export class AgentManager {
         ...current, status: current.status === "closing" ? "closed" : status,
         updatedAt: this.clock.now(), error, result,
       };
+      if (agent.fromAgent && outcome.type === "committed" && outcome.userMessageTimestamp !== undefined) {
+        finished.parentInputs = [...(current.parentInputs ?? []), outcome.userMessageTimestamp];
+      }
       if (evidence) finished.diagnostics = evidence;
       await this.save(finished);
       this.publish(finished);
@@ -363,7 +370,7 @@ export class AgentManager {
     try {
       if (await this.chat.isProcessing(current.chatId)) throw new Error("The native conversation still has an active execution; a new turn cannot start");
       const latest = this.current(current.id);
-      const next: Agent = { ...latest, status: "running", runNumber: latest.runNumber + 1, lastInput: request.message,
+      const next: Agent = { ...latest, fromAgent: request.fromAgent === true, modelChoice: this.settings.models ? latest.modelChoice ?? null : null, status: "running", runNumber: latest.runNumber + 1, lastInput: request.fromAgent ? (this.agents.has(request.parentChatId) ? "[父代理 " : "[主代理 ") + request.parentChatId + "] " + request.message : request.message,
         updatedAt: this.clock.now(), result: null, error: null };
       delete next.diagnostics;
       await this.save(next);

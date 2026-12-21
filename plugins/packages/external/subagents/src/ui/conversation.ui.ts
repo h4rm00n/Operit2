@@ -58,7 +58,7 @@ export default function Conversation(ctx: ComposeDslContext): ComposeNode {
   async function send(interrupt: boolean): Promise<void> {
     const target = selectedId;
     await act(async () => {
-      await Agents.send(chatId, target, message, interrupt);
+      await Agents.send(chatId, target, "[用户] " + message, interrupt);
       if (selectedRef.current === target) setMessage("");
     });
   }
