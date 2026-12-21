@@ -76,7 +76,7 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
         content.push(
             section([
                 UI.Text({ text: "编程提示词", style: "titleMedium", color: colors.onSurface }),
-                UI.Text({ text: "工作区的 AGENTS.md 会自动加入。", style: "bodySmall", color: colors.onSurfaceVariant }),
+                UI.Text({ text: "工作区 AGENTS.md 会自动加入。每组相关代码或项目改动都要检查差异并提交到 Git；只提交本次改动，不自动推送。", style: "bodySmall", color: colors.onSurfaceVariant }),
                 UI.TextField({
                     key: "coding-prompt-editor",
                     fillMaxWidth: true,

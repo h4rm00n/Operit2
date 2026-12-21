@@ -34,6 +34,17 @@ prompt during composition, in the same leading position as character instruction
 it never adds another SYSTEM turn. When all coding context is empty, the host
 system prompt is unchanged. Saved custom text is preserved.
 
+## Required Git commits
+
+For code, configuration, resource, or other project-file edits, the coding agent
+checks the repository status before writing. It inspects the diff and creates a
+Git commit for each independently reviewable batch of related changes before
+delivery. Commits stage explicit files from the current agent's work only; they
+never include existing user changes, use whole-repository staging, or push
+automatically. If existing edits cannot be separated safely, the project has no
+Git repository, or a commit fails, the agent keeps the files and reports the
+blocker instead of claiming the work is complete.
+
 For each chat request and independent token estimate, the plugin reads the current
 workspace root `AGENTS.md` through VFS and includes its current content. A missing
 file contributes no project instructions. Read failures are reported through the
