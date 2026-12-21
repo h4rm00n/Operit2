@@ -306,7 +306,12 @@ class ChatScreenContent extends StatelessWidget {
                                           ),
                                     ),
                                   ),
-                                if (showChatSwitchLoading && messages.isEmpty)
+                                // A real conversation switch can keep the old
+                                // transcript mounted until the target snapshot
+                                // arrives. Show the switch indicator regardless
+                                // of those old messages; history-window loads do
+                                // not set this flag.
+                                if (showChatSwitchLoading)
                                   const Positioned.fill(
                                     child: IgnorePointer(
                                       child: M3LoadingPane(
