@@ -720,6 +720,7 @@ export interface ChatCreationResultData {
  * Summarizes a workspace conversation's activity, token use, and current status.
  */
 export interface ChatInfo {
+  workspaceName: string | null;
   group: string | null;
   /**
    * Chat ID

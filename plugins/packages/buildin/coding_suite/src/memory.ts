@@ -607,12 +607,14 @@ export async function memoryScopes(request?: { chatId?: string }) {
         const groupName = groupOwner
             ? decodeURIComponent(owner.slice("group:".length))
             : related.find(row => row.chat?.group || row.binding.group)?.chat?.group ?? related.find(row => row.binding.group)?.binding.group ?? "";
-        const projectNames = [...new Set(related.map(row => displayName(row.binding.base)).filter(Boolean))];
+        const projectNames = [...new Set(related.map(row => row.chat?.workspaceName?.trim()).filter((name): name is string => !!name))];
         const chatNames = [...new Set(related.map(row => row.chat?.title.trim() || row.chatId))];
-        const storedProjectName = projectNames[0] ?? displayName(owner.slice("workspace:".length));
-        const projectName = /^core-\d{8,}-[a-f0-9]{12,}$/i.test(storedProjectName)
-            ? (chatNames[0] ?? "未命名项目")
-            : storedProjectName;
+        // The binding is a stable storage key. Its leaf may be an auto-generated directory.
+        const folder = displayName(related[0]?.binding.base ?? displayName(owner.slice("workspace:".length)));
+        const generated = /^(?:core-\d{8,}-[a-f0-9]{12,}|\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}-\d{3})$/i.test(folder);
+        const projectName = projectNames[0] || (related.length && related.every(row => !row.binding.workspace)
+            ? "未关联项目"
+            : generated || !folder ? "未命名项目" : folder);
         return {
             current: !!current && projectOwner(current) === owner,
             owner,
