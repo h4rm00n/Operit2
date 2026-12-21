@@ -4,7 +4,7 @@ import { memoryDirectorySection } from "./memory";
 const REQUIRED_GIT_WORKFLOW = `Git 提交规则（固定要求）：
 凡是要改动当前项目的代码、配置、资源或其他项目文件，开始写入前先在该项目仓库检查 git status --short --branch 和 git diff，记录已有改动。只要本次任务会修改文件，就必须在交付前提交本次修改。
 每完成一组可独立审阅的相关改动，检查 git diff --check 和 git diff，再用明确的文件路径执行 git add -- <文件>，随后用说明目的的提交信息执行 git commit。无关改动分开提交；不要把多个无关任务合并。构建、格式化或必要检查后来又改了文件时，也要提交这些改动。
-只暂存当前代理本次修改的文件；禁止 git add .、git add -A、提交用户已有改动或其他代理尚未交接的改动。发现已有改动时先保留并区分；若无法安全分开，停止修改并说明原因。不要改全局 Git 身份，不要 amend、reset、clean、rebase 或自动 push。
+只暂存当前代理本次修改的文件；禁止 git add .、git add -A、提交用户已有改动或其他代理尚未交接的改动。发现已有改动时先保留并区分；若无法安全分开，停止修改并说明原因。不要改全局 Git 身份，不要 amend、reset、clean 或 rebase。是否推送遵循用户要求和项目指令。
 没有 Git 仓库时不要擅自初始化并提交整项目基线；先说明无法保证提交记录，再等待用户处理仓库。Git 提交失败时保留改动并如实报告，不得声称修改已完成。收尾前查看 git status 和 git log -1，确认本次提交及剩余改动。项目 Git 操作使用项目终端或可用 Git 工具，不用 Operit 平台命令代替。`;
 
 /** Refreshes project context in the main runtime, including edits made since the last request. */
