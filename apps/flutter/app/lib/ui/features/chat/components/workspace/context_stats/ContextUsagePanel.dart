@@ -129,8 +129,8 @@ class _ContextUsagePanelState extends State<ContextUsagePanel> {
           spacing: 4,
           runSpacing: 4,
           children: <Widget>[
-            Row(
-              mainAxisSize: MainAxisSize.min,
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: <Widget>[
                 Text(
                   l10n.uiContextUsagePanelCompressionMode,
@@ -764,6 +764,11 @@ class _CompressionModePill extends StatelessWidget {
             label: context.l10n.uiContextUsagePanelCompressionModeDynamic,
             selected: mode == ContextCompressionMode.dynamicMode,
             onTap: () => onChanged(ContextCompressionMode.dynamicMode),
+          ),
+          _ModeOption(
+            label: context.l10n.uiContextUsagePanelCompressionModeDetailed,
+            selected: mode == ContextCompressionMode.detailed,
+            onTap: () => onChanged(ContextCompressionMode.detailed),
           ),
         ],
       ),

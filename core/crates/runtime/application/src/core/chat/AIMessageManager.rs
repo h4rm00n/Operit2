@@ -605,9 +605,23 @@ impl AIMessageManager {
         // Cleaning and condensing belong only to the display review appended after generation.
         let mut checkpoint = ChatMessage::new("summary".into());
         ChatEnvironment::checkpoint(&messages, configuration, &mut checkpoint).map_err(AiServiceError::RequestFailed)?;
-        let conversationToSummarize = Self::getMemoryFromMessages(messages, configuration)?;
+        let mut conversationToSummarize = Self::getMemoryFromMessages(messages, configuration)?;
+        let detailed = options.compressionMode ==
+            operit_providers::chat::enhance::ConversationService::SummaryCompressionMode::Detailed;
+        let mut retained = Vec::new();
+        if detailed {
+            // Project participant visibility before selecting candidates. Never let model
+            // output replace a retained passage or become the checkpoint itself.
+            let (blocks, candidates) = detailed_blocks(&conversationToSummarize);
+            if candidates.is_empty() {
+                return Ok(None);
+            }
+            retained = blocks;
+            conversationToSummarize.push(PromptTurn::new(PromptTurnKind::USER,
+                format!("可清理候选表（编号、类型、开头片段）：\n{}", candidates.join("\n"))));
+        }
         let mut conversationReviewEntries = Vec::<(String, String)>::new();
-        for message in &messagesToSummarize {
+        for message in messagesToSummarize.iter().take(if detailed { 0 } else { messagesToSummarize.len() }) {
             let cleanedContent = cleanSummarySourceMessage(message);
             if !cleanedContent.trim().is_empty() {
                 let displayContent = if message.sender == "ai" {
@@ -626,7 +640,24 @@ impl AIMessageManager {
             return Ok(None);
         }
 
-        let mut summaryWithQuotes = summary.trim().to_string();
+        let mut summaryWithQuotes = if detailed {
+            let raw = summary.trim();
+            let raw = raw.strip_prefix("```json").or_else(|| raw.strip_prefix("```"))
+                .and_then(|s| s.strip_suffix("```")).unwrap_or(raw);
+            let Ok(ids) = serde_json::from_str::<Vec<usize>>(raw.trim()) else {
+                return Ok(None);
+            };
+            let remove = ids.into_iter().collect::<std::collections::HashSet<_>>();
+            if remove.is_empty() || remove.iter().any(|&i| !matches!(retained.get(i), Some((true, _)))) {
+                return Ok(None);
+            }
+            retained.into_iter().enumerate()
+                .filter_map(|(i, (_, text))| (!remove.contains(&i)).then_some(text))
+                .collect::<Vec<_>>().join("\n")
+        } else {
+            summary.trim().to_string()
+        };
+        if summaryWithQuotes.trim().is_empty() { return Ok(None); }
         // Keep the review in the same language as the summary prompt.
         appendConversationReview(&mut summaryWithQuotes, &conversationReviewEntries, false);
 
@@ -1153,6 +1184,62 @@ fn strip_xml_tags(input: &str) -> String {
     output
 }
 
+
+/// Restrict removal to successful read-only outputs and repeated assistant text.
+/// Keep the original user text, responses, tool arguments, failures and prior checkpoint.
+fn detailed_blocks(history: &[PromptTurn]) -> (Vec<(bool, String)>, Vec<String>) {
+    let mut blocks = Vec::new();
+    let mut candidates = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for turn in history {
+        if !turn.content.trim().is_empty() {
+            let text = if turn.kind == PromptTurnKind::SUMMARY {
+                turn.content.clone()
+            } else {
+                format!("[{}] {}", turn.role(), turn.content)
+            };
+            blocks.push((false, text));
+        }
+        for part in &turn.parts {
+            let name = part.toolName.as_deref().unwrap_or("tool");
+            let mut eligible = false;
+            let text = match part.kind {
+                MessagePartKind::Thinking => continue,
+                MessagePartKind::Markdown | MessagePartKind::Status => {
+                    let label = if part.kind == MessagePartKind::Status { "status" } else { turn.role() };
+                    if turn.kind == PromptTurnKind::ASSISTANT && !part.incomplete
+                        && !part.content.trim().is_empty() && part.attributes.is_empty()
+                        && !seen.insert((label, part.content.as_str())) {
+                        eligible = true;
+                        let preview = part.content.chars().take(96).collect::<String>();
+                        candidates.push(format!("{} repeated-{label} {preview:?}", blocks.len()));
+                    }
+                    format!("[{label}] {}", part.content)
+                }
+                MessagePartKind::ToolCall => {
+                    let args = part.toolParameters().ok()
+                        .and_then(|params| serde_json::to_string(&params).ok())
+                        .unwrap_or_else(|| part.content.clone());
+                    format!("[call {name}] {args}")
+                }
+                MessagePartKind::ToolResult => {
+                    let body = part.attributes.get("model_content").unwrap_or(&part.content);
+                    let status = part.attributes.get("status").map(String::as_str).unwrap_or("");
+                    eligible = !part.incomplete && status == "success" && !body.is_empty()
+                        && matches!(name, "read_file" | "read_file_full" | "read_file_part" |
+                            "list_files" | "find_files" | "grep_code" | "grep_context");
+                    if eligible {
+                        let preview = body.chars().take(96).collect::<String>();
+                        candidates.push(format!("{} {name} {preview:?}", blocks.len()));
+                    }
+                    format!("[result {name} {status}] {body}")
+                }
+            };
+            blocks.push((eligible, text));
+        }
+    }
+    (blocks, candidates)
+}
 
 #[allow(non_snake_case)]
 fn appendConversationReview(summary: &mut String, entries: &[(String, String)], useEnglish: bool) {

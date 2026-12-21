@@ -377,14 +377,15 @@ class _ChatContextStatsTopBarButtonState
 
   Future<void> _changeCompressionMode(ContextCompressionMode mode) async {
     if (_compressionModeLoading) return;
-    final enabled = mode == ContextCompressionMode.dynamicMode;
     if (_compressionMode == mode) return;
     setState(() {
       _compressionModeLoading = true;
       _compactError = null;
     });
     try {
-      await const UserPreferencesManager().saveDynamicCompression(enabled);
+      await const UserPreferencesManager().saveCompressionMode(
+        mode == ContextCompressionMode.dynamicMode ? 'dynamic' : mode.name,
+      );
       if (!mounted) return;
       setState(() {
         _compressionMode = mode;
@@ -405,17 +406,18 @@ class _ChatContextStatsTopBarButtonState
   /// Reads the selected mode whenever the context menu is opened.
   Future<void> _loadCompressionMode(int generation) async {
     try {
-      final enabled = await const UserPreferencesManager()
-          .loadDynamicCompression();
+      final saved = await const UserPreferencesManager().loadCompressionMode();
       if (!mounted ||
           generation != _compressionModeReadGeneration ||
           !_isOpen) {
         return;
       }
       setState(() {
-        _compressionMode = enabled
-            ? ContextCompressionMode.dynamicMode
-            : ContextCompressionMode.minimal;
+        _compressionMode = switch (saved) {
+          'dynamic' => ContextCompressionMode.dynamicMode,
+          'detailed' => ContextCompressionMode.detailed,
+          _ => ContextCompressionMode.minimal,
+        };
         _compressionModeLoading = false;
       });
     } catch (error, stack) {

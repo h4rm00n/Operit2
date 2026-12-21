@@ -4277,6 +4277,7 @@
   "uiContextUsagePanelChildren": "Utilisation du contexte",
   "uiContextUsagePanelCompressionMode": "Mode de compression",
   "uiContextUsagePanelCompressionModeMinimal": "Minimal",
+  "uiContextUsagePanelCompressionModeDetailed": "Détaillé",
   "uiContextUsagePanelCompressionModeDynamic": "Dynamique",
   "uiContextUsagePanelMessage": "Compacter manuellement l'historique actuel en un point de résumé",
   "uiContextUsagePanelMessage2": "Aucune fenêtre de contexte compactable",

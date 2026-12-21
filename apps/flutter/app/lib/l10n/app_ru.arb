@@ -5012,6 +5012,7 @@
   "uiContextUsagePanelChildren": "Использование контекста",
   "uiContextUsagePanelCompressionMode": "Режим сжатия",
   "uiContextUsagePanelCompressionModeMinimal": "Минимальный",
+  "uiContextUsagePanelCompressionModeDetailed": "Подробный",
   "uiContextUsagePanelCompressionModeDynamic": "Динамический",
   "uiContextUsagePanelMessage": "Свернуть историю чата в краткую сводку",
   "uiContextUsagePanelMessage2": "Нет доступного окна контекста для сжатия",

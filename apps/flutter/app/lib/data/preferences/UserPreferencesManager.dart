@@ -269,18 +269,22 @@ class UserPreferencesManager {
   static Future<void> _compressionWrites = Future<void>.value();
 
   /// Reads the selected summary mode directly from persisted preferences.
-  Future<bool> loadDynamicCompression() async {
+  Future<String> loadCompressionMode() async {
     await _compressionWrites;
     final values = await _getValues([_dynamicCompressionKey]);
-    return values[_dynamicCompressionKey] == true;
+    return switch (values[_dynamicCompressionKey]) {
+      true || 'dynamic' => 'dynamic',
+      'detailed' => 'detailed',
+      _ => 'minimal',
+    };
   }
 
   /// Persists a selected summary mode and verifies the committed value.
-  Future<void> saveDynamicCompression(bool enabled) {
+  Future<void> saveCompressionMode(String mode) {
     final write = _compressionWrites.then((_) async {
-      await _setValues({_dynamicCompressionKey: enabled});
+      await _setValues({_dynamicCompressionKey: mode});
       final savedValues = await _getValues([_dynamicCompressionKey]);
-      if (savedValues[_dynamicCompressionKey] != enabled) {
+      if (savedValues[_dynamicCompressionKey] != mode) {
         throw StateError('Compression mode preference did not persist');
       }
     });

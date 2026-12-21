@@ -107,16 +107,14 @@ pub(crate) fn savedCompressionMode(
     storage: Arc<dyn operit_host_api::RuntimeStorageHost>,
 ) -> SummaryCompressionMode {
     use crate::data::preferences::PreferenceStorageManager::PreferenceStorageManager;
-    let enabled = PreferenceStorageManager::withStorage(storage)
+    let mode = PreferenceStorageManager::withStorage(storage)
         .getPreference("user_preferences.preferences.json", "dynamic_context_compression")
-        .ok()
-        .flatten()
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false);
-    if enabled {
-        SummaryCompressionMode::Dynamic
-    } else {
-        SummaryCompressionMode::Minimal
+        .ok().flatten();
+    match mode.as_ref().and_then(|v| v.as_str()) {
+        Some("detailed") => SummaryCompressionMode::Detailed,
+        Some("dynamic") => SummaryCompressionMode::Dynamic,
+        _ if mode.as_ref().and_then(|v| v.as_bool()) == Some(true) => SummaryCompressionMode::Dynamic,
+        _ => SummaryCompressionMode::Minimal,
     }
 }
 
