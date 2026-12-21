@@ -192,7 +192,8 @@ export async function spawn_agent(params: { name: string; task: string; context?
     const excerpt = params.timestamps?.length ? await dispatch(parentChatId, {action:"snapshot",timestamps:params.timestamps}) : [];
     task += "\n[父会话资料，仅作参考] " + JSON.stringify({context:params.context ?? "", excerpt});
   }
-  const choice = params.providerId || params.modelId ? {providerId:requireText(params.providerId,"providerId"), modelId:requireText(params.modelId,"modelId")} : null;
+  if ((params.providerId === undefined) !== (params.modelId === undefined)) throw new Error("providerId and modelId must be provided together");
+  const choice = params.providerId !== undefined ? {providerId:requireText(params.providerId,"providerId"), modelId:requireText(params.modelId,"modelId")} : null;
   return Agents.spawn(parentChatId, params.name, task, participant === undefined ? null : requireText(participant, "authenticated participantId"), choice);
 }
 

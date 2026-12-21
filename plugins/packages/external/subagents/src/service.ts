@@ -79,6 +79,7 @@ export function decodeRequest(value: unknown): Request {
       const participantId = input.participantId === null ? null : requireText(input.participantId, "participantId");
       const modelChoice = input.modelChoice as import("./model.js").ModelChoice | undefined;
       if (modelChoice) {
+        if ((modelChoice.providerId === undefined) !== (modelChoice.modelId === undefined)) throw new Error("providerId and modelId must be provided together");
         requireText(modelChoice.providerId, "providerId");
         requireText(modelChoice.modelId, "modelId");
       }

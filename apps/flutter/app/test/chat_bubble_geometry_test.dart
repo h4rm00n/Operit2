@@ -712,6 +712,7 @@ Future<void> _mount(
                   onToggleMessageSelection: (_) {},
                   onRefreshRequested: () async {},
                   bottomContentInset: 0,
+                        keyboardBottomInset: 0,
                   splitMarkdownContent: _splitContent,
                 ),
               ),

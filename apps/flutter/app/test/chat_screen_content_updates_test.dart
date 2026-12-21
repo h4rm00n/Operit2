@@ -178,6 +178,7 @@ class _ContentFixture {
           body: ChatScreenContent(
             messagesListenable: messages,
             loading: loading,
+            showChatSwitchLoading: false,
             errorMessage: null,
             messageController: controller,
             inputFocusNode: focus,

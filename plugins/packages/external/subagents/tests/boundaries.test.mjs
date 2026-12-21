@@ -13,8 +13,12 @@ function chatHost() {
   const preferences = {
     async data() { return values; },
     async edit(change) { change(values); return values; },
+    async close() {},
+    async *dataFlow() { yield values; },
   };
   const Chat = {
+    async agentStatus(chatId) { return { chatId, isProcessing: false, currentRound: 0 }; },
+    async getMessages(chatId) { return { chatId, messages: [] }; },
     /** Stores only metadata and wakes pending native watches. */
     async writeExtension(target, value) {
       assert.equal(target.kind, "chat");
@@ -107,10 +111,12 @@ test("tool entry captures host origin before IPC and uses the current participan
   await tools.wait_agent({ agent_ids: ["child"] });
   assert.equal(requests[2].payload.timeoutMs, 15000);
   await tools.send_input({ agent_id: "child", message: "hello" });
-  assert.equal(requests[3].payload.interrupt, false);
+  assert.equal(requests[3].payload.action, "get_settings");
+  assert.equal(requests[4].payload.interrupt, false);
+  assert.equal(requests[4].payload.fromAgent, true);
   chatId = undefined;
   await assert.rejects(tools.list_agents(), /authenticated chatId/);
-  assert.equal(requests.length, 4);
+  assert.equal(requests.length, 5);
 });
 
 /** Exercises real main registration while denying accidental storage reads and model sends. */
@@ -328,7 +334,7 @@ test("workspace embeds the native child chat and disposes observers without canc
   assert.equal(ui.find(tree, "subagents.interrupt").props.enabled, true);
   assert.equal(ui.find(tree, "subagents.wait").props.enabled, true);
   await ui.find(tree, "subagents.interrupt").props.onClick();
-  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "Follow up", interrupt: true });
+  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "[用户] Follow up", interrupt: true, fromAgent: false });
   const completed = copy(h.repository.records.get(child.id)); completed.status = "completed";
   await repository.save(completed); await flush();
   ui.state.set("subagents.message", "Next turn"); tree = ui.render();
@@ -336,7 +342,7 @@ test("workspace embeds the native child chat and disposes observers without canc
   assert.equal(ui.find(tree, "subagents.send").props.enabled, true);
   assert.equal(ui.find(tree, "subagents.interrupt"), null);
   await ui.find(tree, "subagents.send").props.onClick();
-  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "Next turn", interrupt: false });
+  assert.deepEqual(requests.at(-1), { action: "send", parentChatId: "parent", agentId: child.id, message: "[用户] Next turn", interrupt: false, fromAgent: false });
   const closed = { ...completed, status: "closed" };
   await repository.save(closed); await flush();
   ui.state.set("subagents.message", "Cannot send"); tree = ui.render();
@@ -478,19 +484,16 @@ test("real Compose hides idle history and updates across active and terminal sta
   const completed = copy(h.repository.records.get(child.id));
   completed.status = "completed";
   await repository.save(completed); await flush();
-  assert.equal(fixture.root.children.length, 0, "completion removes the composer while workspace owns the transcript");
+  assert.equal(fixture.root.children.length, 1, "completed history keeps a compact header");
   assert.equal(fixture.root.props.paddingHorizontal, 0);
   for (const status of ["starting", "running", "closing", "completed", "cancelled", "failed", "closed", "interrupted"]) {
     const record = copy(completed);
     record.status = status;
     await repository.save(record); await flush();
-    const active = ["starting", "running", "closing"].includes(status);
-    assert.equal([...fixture.nodes.values()].some(node => node.props.key === "agent-" + child.id), active, status);
-    if (!active) {
-      assert.equal(fixture.root.children.length, 0, status + " must take zero composer height");
-      assert.equal(fixture.root.props.paddingHorizontal, 0);
-      assert.equal(fixture.root.props.paddingBottom, 0);
-    }
+    assert.ok([...fixture.nodes.values()].some(node => node.props.key === "agent-" + child.id), status);
+    assert.equal(fixture.root.children.length, 1, status + " keeps the compact header");
+    assert.equal(fixture.root.props.paddingHorizontal, 0);
+    assert.equal(fixture.root.props.paddingBottom, 8);
   }
   assert.equal(fixture.errors.length, 0);
   await render({ executionContextKey: "subagents-other", state: { chatId: "other" } });
@@ -567,9 +570,11 @@ test("service creates a model-constrained child with an explicit binding", async
     Tools: { ...storage.tools, Chat: { ...storage.tools.Chat,
       async createNew(options) { creations.push(copy(options)); return { chatId: "native-child" }; },
       async sendMessage() { return { chatId: "native-child", outcome: { type: "not_persisted", status: "completed" } }; },
-    } },
+    }, Models: { async listSummaries() { return { models: [{ providerId: "provider-a", modelId: "model-b", providerName: "Provider A" }] }; } } },
   });
-  await runtime.load("./service").receive({ action: "spawn", parentChatId: "parent", name: "worker", task: "independent task", participantId: null, providerId: "provider-a", modelId: "model-b" });
+  const service = runtime.load("./service");
+  await service.capacityRequest({ action: "set_settings", settings: { defaultWaitMs: 30000, allowNested: true, expandPanel: false, models: true } });
+  await service.receive({ action: "spawn", parentChatId: "parent", name: "worker", task: "independent task", participantId: null, modelChoice: { providerId: "provider-a", modelId: "model-b" } });
   await flush();
   assert.deepEqual(creations, [{
     setAsCurrentChat: false, sourceChatId: "parent", parentChatId: "parent",
@@ -580,8 +585,8 @@ test("service creates a model-constrained child with an explicit binding", async
 /** Half-specified bindings never silently fall back to the inherited model. */
 test("service rejects a half-specified model binding", () => {
   const runtime = modules(); const { decodeRequest } = runtime.load("./service");
-  assert.throws(() => decodeRequest({ action: "spawn", parentChatId: "parent", name: "n", task: "t", participantId: null, providerId: "provider-a" }), /together/);
-  assert.deepEqual(copy(decodeRequest({ action: "spawn", parentChatId: "parent", name: "n", task: "t", participantId: null, providerId: "provider-a", modelId: "model-b" })), { action: "spawn", parentChatId: "parent", task: "t", name: "n", participantId: null, providerId: "provider-a", modelId: "model-b" });
+  assert.throws(() => decodeRequest({ action: "spawn", parentChatId: "parent", name: "n", task: "t", participantId: null, modelChoice: { providerId: "provider-a" } }), /together/);
+  assert.deepEqual(copy(decodeRequest({ action: "spawn", parentChatId: "parent", name: "n", task: "t", participantId: null, modelChoice: { providerId: "provider-a", modelId: "model-b" } })), { action: "spawn", modelChoice: { providerId: "provider-a", modelId: "model-b" }, parentChatId: "parent", task: "t", name: "n", participantId: null });
 });
 /** The tool forwards the explicit model pair after authenticated origin capture. */
 test("spawn_agent forwards an explicit model identity", async () => {
@@ -592,7 +597,7 @@ test("spawn_agent forwards an explicit model identity", async () => {
     ToolPkg: { ipc: { async call(channel, payload) { requests.push(copy(payload)); return payload; } } },
   });
   const tools = runtime.load("./tools");
-  await tools.spawn_agent({ name: "Inspect", task: "task", provider_id: "provider-a", model_id: "model-b" });
-  assert.deepEqual(requests[0], { action: "spawn", parentChatId: "parent", name: "Inspect", task: "task", participantId: null, providerId: "provider-a", modelId: "model-b" });
-  await assert.rejects(tools.spawn_agent({ name: "Inspect", task: "task", provider_id: "provider-a" }), /together/);
+  await tools.spawn_agent({ name: "Inspect", task: "task", providerId: "provider-a", modelId: "model-b" });
+  assert.deepEqual(requests[0], { action: "spawn", modelChoice: { providerId: "provider-a", modelId: "model-b" }, parentChatId: "parent", name: "Inspect", task: "task", participantId: null });
+  await assert.rejects(tools.spawn_agent({ name: "Inspect", task: "task", providerId: "provider-a" }), /together/);
 });

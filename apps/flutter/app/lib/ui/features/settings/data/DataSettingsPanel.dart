@@ -305,7 +305,7 @@ class _DataSettingsPanelState extends State<DataSettingsPanel> {
               () => _SnapshotDeviceMismatchDialog.show(
                 context: context,
                 sourceNodeId: sourceNodeId,
-                currentNodeId: currentNodeId,
+                currentNodeId: currentNodeId!,
               ),
             );
             if (identityChoice == null || !mounted) return;

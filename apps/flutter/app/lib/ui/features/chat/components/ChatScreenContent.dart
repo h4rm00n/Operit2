@@ -350,9 +350,6 @@ class ChatScreenContent extends StatelessWidget {
                                                 'chat-switch-loading',
                                               ),
                                               size: 64,
-                                              duration: Duration(
-                                                milliseconds: 2400,
-                                              ),
                                             ),
                                           ),
                                         ),

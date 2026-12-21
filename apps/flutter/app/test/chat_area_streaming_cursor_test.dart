@@ -3654,6 +3654,7 @@ Widget _chatArea({
     onToggleMessageSelection: (_) {},
     onRefreshRequested: () async {},
     bottomContentInset: bottomContentInset,
+    keyboardBottomInset: 0,
     splitMarkdownContent: splitMarkdownContent,
   );
   return OperitTheme(

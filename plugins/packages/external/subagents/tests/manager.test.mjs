@@ -54,7 +54,7 @@ test("spawn returns immediately and preserves the source, original task and actu
   assert.deepEqual(h.chat.created, [{ chatId: "child-1", parentChatId: "parent" }, { chatId: "child-2", parentChatId: "parent" }]);
   assert.deepEqual(h.chat.sends[0].request, {
     kind: "submit", chatId: "child-1", runtime: "main", notifyReply: false,
-    input: { text: " original task ", attachments: [], replyToMessageTimestamp: null },
+    input: { text: "[主代理 parent]  original task ", attachments: [], replyToMessageTimestamp: null },
     turn: { kind: "execute", participantId: "participant-a" },
   });
   assert.deepEqual(h.chat.sends[1].request.turn, { kind: "execute" });
@@ -256,7 +256,7 @@ for (const restarted of [false, true]) {
     assert.equal(child.parentChatId, archived.chatId);
     assert.equal(child.status, "running");
     assert.equal(child.runNumber, 1);
-    assert.equal(h.chat.latest(child.chatId).request.input.text, "New work in the retained conversation");
+    assert.equal(h.chat.latest(child.chatId).request.input.text, "[父代理 child-1] New work in the retained conversation");
     assert.deepEqual(copy(h.repository.records.get(archived.id)), closed);
     await assert.rejects(h.request("send", { agentId: archived.id, message: "Reopen old task", interrupt: false }), /closed or closing/);
     assert.deepEqual(copy((await h.request("list", {}, archived.chatId)).agents.map(agent => agent.id)), [child.id]);
@@ -422,7 +422,8 @@ test("native membership changes revoke stale manager controls", async () => {
 /** An explicitly selected model reaches native creation without changing inherited tasks. */
 test("spawn forwards an explicit model binding only when both identities are present", async () => {
   const h = harness();
-  await h.spawn({ providerId: "provider-a", modelId: "model-b" });
+  await h.manager.setSettings({ defaultWaitMs: 30000, allowNested: true, expandPanel: false, models: true });
+  await h.spawn({ modelChoice: { providerId: "provider-a", modelId: "model-b" } });
   await h.spawn();
   assert.deepEqual(copy(h.chat.created), [
     { chatId: "child-1", parentChatId: "parent", modelBinding: { providerId: "provider-a", modelId: "model-b" } },

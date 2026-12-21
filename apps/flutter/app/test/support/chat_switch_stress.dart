@@ -423,6 +423,7 @@ Future<Map<String, Object?>> runChatSwitchStress(
                         onToggleMessageSelection: (_) {},
                         onRefreshRequested: () async {},
                         bottomContentInset: 0,
+                        keyboardBottomInset: 0,
                         splitMarkdownContent: split,
                       ),
                     ),
