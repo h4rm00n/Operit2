@@ -1,10 +1,11 @@
+import { enqueue, wake, queueKey, change, type Change, type Pending, type Deliver } from "./delivery.js";
 import { Repository } from "./storage.js";
 import { requireText, type Agent } from "./model.js";
 
 interface Note { key: string; content: string; author: string; version: number }
 interface Letter { from: string; name: string; relation: string; text: string; time: number }
 export interface TeamRequest {
-  action: string; target?: string; message?: string; start?: number; key?: string;
+  action: string; mode?: "interrupt"|"after"; target?: string; message?: string; start?: number; key?: string;
   content?: string; version?: number; timestamps?: number[];
 }
 
@@ -25,11 +26,12 @@ function rootOf(id: string, agents: Map<string, Agent>): string {
 }
 
 /** Only main-runtime IPC handlers receive the caller captured by the tool or prompt hook. */
-export async function team(self: string, request: TeamRequest): Promise<unknown> {
+export async function team(self: string, request: TeamRequest, send: Deliver, mutation?: Change): Promise<unknown> {
   const repo = new Repository();
   const settings = await repo.loadSettings();
   const action = request.action;
   if (action === "prompt" && !settings.messages && !settings.memory && !settings.history) return "";
+  if (action === "queue" && !settings.messages) return null;
   const agents = new Map((await repo.load()).map(a => [a.id, a] as const));
   const root = rootOf(self, agents);
   const members = [root, ...Array.from(agents.keys()).filter(id => rootOf(id, agents) === root)];
@@ -39,10 +41,12 @@ export async function team(self: string, request: TeamRequest): Promise<unknown>
   const name = (id: string) => agents.get(id)?.name ?? "主代理";
   if (action === "prompt" && members.length === 1) return "";
   // Use native submission receipts rather than trusting a sender label in the text.
+  let receiptData:import("../../../../types/v200/storage.js").Storage.Preferences | undefined;
   function origin(id: string, message: {sender:string; timestamp:number}) {
     const agent = agents.get(id);
     const source = message.sender === "ai" ? id :
-      message.sender === "user" && agent?.parentInputs?.includes(message.timestamp) ? agent.parentChatId : null;
+      message.sender === "user" ? receiptData?.get<string>("origin/"+encodeURIComponent(id)+"/"+message.timestamp) ?? agent?.teamInputs?.[String(message.timestamp)] ??
+        (agent?.parentInputs?.includes(message.timestamp) ? agent.parentChatId : null) : null;
     return source === null ? {role:message.sender} : {role:"agent", id:source, name:name(source), relation:relation(source,self)};
   }
   const store = await Tools.Storage.dataStore.open({path: ToolPkg.getSpaceDataDir() + "/team-" + encodeURIComponent(root) + ".preferences.json"});
@@ -53,10 +57,17 @@ export async function team(self: string, request: TeamRequest): Promise<unknown>
   }
 
   async function operate(): Promise<unknown> {
+    if (action==="history" || action==="snapshot") receiptData=await store.data();
     const prefix = "team." + encodeURIComponent(root) + "/";
     const inbox = (id: string) => prefix + "mail/" + encodeURIComponent(id);
     const notes = prefix + "notes";
     const enabled = ["messages", "history", "context", "memory", "models"] as const;
+    if (settings.messages && (action === "prompt" || action === "queue")) {
+      if (mutation) await change(store,mutation);
+      const rows=(await store.data()).get<Pending[]>(queueKey) ?? [];
+      for (const id of new Set(rows.filter(r=>r.state==="pending").map(r=>r.target))) wake(root,id,send);
+    }
+    if (action === "queue") return settings.messages ? root : null;
     if (action === "prompt") {
       const data = await store.data();
       const mail = settings.messages ? data.get<Letter[]>(inbox(self)) ?? [] : [];
@@ -69,19 +80,20 @@ export async function team(self: string, request: TeamRequest): Promise<unknown>
       ].filter(Boolean).join("\n");
     }
     if (action === "roster") return { self, enabled: enabled.filter(k => settings[k]),
-      members: settings.messages || settings.history ? members.map(id => ({ id, name: name(id), relation: relation(id, self), status: agents.get(id)?.status ?? "root" })) : [] };
+      members: settings.messages || settings.history ? await Promise.all(members.map(async id => ({
+        id, name:name(id), relation:relation(id,self), status:(await Tools.Chat.agentStatus(id)).isProcessing ? "running" : agents.get(id)?.status ?? "idle",
+      }))) : [] };
     if (action === "models" && settings.models) return (await Tools.Models.listSummaries()).models.map(({providerId,modelId}) => ({providerId,modelId}));
     const target = request.target ?? self;
     if (!members.includes(target)) throw new Error("目标不在当前任务树");
     if (action === "send" && settings.messages) {
-      if (target === self || agents.get(target)?.status === "closed") throw new Error("请选择其他未关闭的代理");
-      const letter = { from:self, name:name(self), relation:relation(self,target), text:bounded(request.message,3000), time:Date.now() };
-      await store.edit(edit => {
-        const list = edit.get<Letter[]>(inbox(target)) ?? [];
-        if (list.length >= 32) throw new Error("目标收件箱已满");
-        edit.set(inbox(target), [...list, letter]);
-      });
-      return { queued:true, target };
+      if (target === self) throw new Error("请选择其他代理");
+      const mode=request.mode ?? "after";
+      if (mode!=="after" && mode!=="interrupt") throw new Error("mode must be after or interrupt");
+      const id=await enqueue(store,{from:self,name:name(self),relation:relation(self,target),
+        target,to:name(target),text:bounded(request.message,3000),mode});
+      wake(root,target,send);
+      return {queued:true,id,target,mode};
     }
     if (action === "inbox" && settings.messages) {
       let mail: Letter[] = [];

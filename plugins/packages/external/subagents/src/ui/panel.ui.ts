@@ -1,3 +1,4 @@
+import { queuePanel } from "./queue.js";
 import type { ComposeDslContext, ComposeNode } from "../../../../../types/v200/compose-dsl.js";
 import { Agents } from "../client.js";
 import { errorText, isActive, type AgentSummary, type ParentSnapshot } from "../model.js";
@@ -70,7 +71,7 @@ export default function Screen(ctx: ComposeDslContext): ComposeNode {
 
   const visible = parent.agents.filter(child => showClosed || isActive(child.status));
   const activeCount = parent.agents.filter(child => isActive(child.status)).length;
-  const content: ComposeNode[] = [];
+  const content: ComposeNode[] = queuePanel(ctx,chatId);
   // Keep the history control available after a child stops or a runtime restart
   // marks its last observed turn as interrupted.
   if (parent.agents.length > 0) {

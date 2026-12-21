@@ -8,7 +8,8 @@
 
 参考 [Agent Capability Blueprint](https://github.com/peacegm365/Agent-Capability-Blueprint) 的选定上下文快照和协作机制。Operit 保留原生子会话。工具箱 → 子代理设置 → 代理协作提供五个独立开关，默认关闭。需要同时更新宿主与外部插件。
 
-- 代理通信。通过 `agent_team` 的 `roster` 查本任务树成员，`send` 指定 target 和 message。收件人在下一次组装提示时看到提醒，`inbox` 每次取走最多五条。不会唤醒空闲代理，继续任务仍用 `send_input`。收件箱最多 32 条，满时拒绝新消息。
+- 代理通信。通过 `agent_team` 的 `roster` 查本任务树成员，`send` 指定 target 和 message。默认 mode=after，在目标空闲时自动发起轮次。mode=interrupt 请求打断当前任务，再发起新轮次。开启通信后 send_input 也走同一队列。收件方会消耗模型额度，避免自动来回确认。旧版 inbox 仍可领取旧消息。
+- 主聊天或子代理详情中的「代理待发」按接收方分组。拖动左侧手柄调整同一接收方的先后顺序。编辑时暂停该条，保存后保留最终正文及字符级增删记录。发送失败后可编辑重发或移除。若重启前正在投递，先核对会话再决定是否重发。
 - 按需继承上下文。通过 `context_index` 浏览自己最近 100 条的预览，`spawn_agent` 可带 timestamps 选最多八条，每条最多 2000 字符，或通过 context 补充任务背景。
 - 互查聊天记录。`history` 按 target 读取最近八条，指定 start 按零基序号正序分页。每条最多返回 2000 字符。主代理、父代理、兄弟和后代按当前任务树确定。旧记录没有派发回执时保留宿主原始发送者。
 - 团队共享记忆。`memory_list`、`memory_read`、`memory_save`、`memory_delete` 管理按主会话隔离的持久笔记。用 key 分类，更新与删除须带当前 version。每个团队最多 100 条，独立于编程套件的项目档案。
@@ -33,9 +34,9 @@
 | `spawn_agent` | `name`, `task` | 创建并立即返回 agent ID，后台执行 |
 | `get_capacity` | 无 | 查询全空间共享的并发上限、占用和可用名额 |
 | `wait_agent` | `agent_ids`, 可选 `timeout_ms` | 等待任一所选当前轮次结束，允许 1..30000 毫秒；省略时使用设置页默认值，超时可再次等待 |
-| `send_input` | `agent_id`, `message`, `interrupt=false` | 发送新轮次；运行中需显式打断 |
+| `send_input` | `agent_id`, `message`, `interrupt=false` | 开启通信时可排队或打断，否则运行中需显式打断 |
 | `close_agent` | `agent_id` | 等待实际停止，关闭任务及后代，保留历史 |
-| `list_agents` | 无 | 读取当前聊天子任务与最终结果 |
+| `list_agents` | 无 | 读取子任务及结果。手动续跑时状态按原生会话显示，managedStatus 保留旧任务状态，nativeReply 提供续跑后的最近答复 |
 
 所有模型工具从宿主取得真实聊天 ID，不接受调用参数指定其他父会话。工具箱的「子代理设置」可将整个空间的并发上限设为 1–8，默认 8；新建、后续轮次和嵌套子代理共享限制。降低上限不会取消运行中的任务，释放足够名额后才能启动新轮次。并发查询是快照，其他聊天可能同时占用名额；达到上限时调用会明确失败，等待完成后可重试。独立任务可先按可用名额连续派发，再等待任一完成并继续派发。
 

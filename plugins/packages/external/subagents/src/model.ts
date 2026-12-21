@@ -55,7 +55,12 @@ export interface AgentSummary {
   chatId: string;
   name: string;
   task: string;
+  managedStatus?: AgentStatus;
+  nativeRound?: number;
+  nativeReply?: string;
+  teamInputs?: Record<string,string>;
   parentInputs?: number[];
+  teamSource?: string;
   fromAgent?: boolean;
   modelChoice?: ModelChoice | null;
   participantId: string | null;
@@ -91,7 +96,7 @@ export type Request =
   | { action: "spawn"; modelChoice?: ModelChoice | null; parentChatId: string; task: string; name: string; participantId: string | null }
   | { action: "list"; parentChatId: string }
   | { action: "wait"; parentChatId: string; agentIds: string[]; timeoutMs: number }
-  | { action: "send"; fromAgent?: boolean; parentChatId: string; agentId: string; message: string; interrupt: boolean }
+  | { action: "send"; teamSource?: string; fromAgent?: boolean; parentChatId: string; agentId: string; message: string; interrupt: boolean }
   | { action: "close" | "close_if_completed" | "release_idle_terminals"; parentChatId: string; agentId: string };
 
 export type Response = AgentSummary | ParentSnapshot | WaitResult | TerminalCleanupResult;

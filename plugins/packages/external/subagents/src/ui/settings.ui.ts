@@ -79,7 +79,7 @@ export default function Settings(ctx: ComposeDslContext): ComposeNode {
       ]),
     ]),
     card("Settings", "代理协作", [
-      toggle("代理通信", "同一任务树内互发消息，下一次请求时提醒，不自动唤醒。", !!settings?.messages, messages => void update({ messages })),
+      toggle("代理通信", "同一任务树内可打断发送或等任务结束后自动发送，可能启动新的模型请求。", !!settings?.messages, messages => void update({ messages })),
       toggle("按需继承上下文", "派发时选取父会话消息或补充背景。", !!settings?.context, context => void update({ context })),
       toggle("互查聊天记录", "允许同一任务树内分页读取已保存的对话。", !!settings?.history, history => void update({ history })),
       toggle("团队共享记忆", "同一主会话及其所有子代理可增删改查团队笔记。", !!settings?.memory, memory => void update({ memory })),

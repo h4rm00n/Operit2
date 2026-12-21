@@ -79,7 +79,7 @@
     },
     {
       "name": "send_input",
-      "description": "给子代理发送新指令。interrupt=true 会请求取消当前轮次，等待真实结束后发送；false 在仍运行时明确报错。已关闭的子代理不能再次发送。",
+      "description": "给子代理发送新指令。interrupt=true 会请求取消当前轮次，等待真实结束后发送；开启通信时 false 等待空闲再发送，返回排队凭据。关闭通信时沿用原任务控制。",
       "parameters": [
         {
           "name": "agent_id",
@@ -120,13 +120,17 @@
     },
     {
       "name": "agent_team",
-      "description": "同一任务树协作。先 roster 查看成员和开关。send 异步投递，inbox 领取消息，不会自动启动新轮次。history 读取对话。团队记忆只存可复用结论，修改或删除前读取版本。",
+      "description": "同一任务树协作。先 roster 查看成员和开关。send 默认排队自动发送，mode=interrupt 打断后发送，inbox 只领取旧版消息。history 读取对话。团队记忆只存可复用结论，修改或删除前读取版本。",
       "parameters": [
         {
           "name": "action",
           "type": "string",
           "required": true,
           "description": "roster / send / inbox / history / context_index（派发前查自己可选消息时间戳） / models / memory_list / memory_read / memory_save / memory_delete"
+        },
+        {
+          "name": "mode", "type":"string", "required":false,
+          "description":"send 可选 after 等待当前任务结束或 interrupt 立即打断并发送"
         },
         {
           "name": "target",
@@ -203,9 +207,12 @@ export async function wait_agent(params: { agent_ids: string[]; timeout_ms?: num
 }
 
 /** Sends one follow-up with an explicit interruption policy. */
-export async function send_input(params: { agent_id: string; message: string; interrupt?: boolean }): Promise<AgentSummary> {
+export async function send_input(params: { agent_id: string; message: string; interrupt?: boolean }): Promise<unknown> {
   const { interrupt = false } = params;
   const self = parentChat();
+  if (typeof interrupt !== "boolean") throw new Error("interrupt must be boolean");
+  if ((await Agents.settings()).messages)
+    return dispatch(self,{action:"send",target:params.agent_id,message:params.message,mode:interrupt?"interrupt":"after"});
   return Agents.send(self, params.agent_id, requireText(params.message,"message"), interrupt, true);
 }
 

@@ -28,6 +28,12 @@ const chat: ChatPort = {
     if (result.sessionId !== sessionId || result.success !== true) throw new Error("Terminal close was not confirmed");
   },
   /** Reads the structured processing flag without using the visible chat selection. */
+  async observe(chatId, since) {
+    const status = await Tools.Chat.agentStatus(chatId);
+    if (status.isProcessing) return { running:true, round:status.currentRound };
+    const latest = (await Tools.Chat.getMessages(chatId,{order:"desc",limit:1})).messages[0];
+    return {running:false,round:status.currentRound,reply:latest && latest.sender==="ai" && latest.timestamp>since ? latest.content : undefined};
+  },
   async isProcessing(chatId) {
     const result = await Tools.Chat.agentStatus(chatId);
     if (result.chatId !== chatId || typeof result.isProcessing !== "boolean") throw new Error("Invalid native chat processing result");
@@ -94,7 +100,12 @@ export async function receive(value: unknown): Promise<Response> {
 export async function capacityRequest(value: unknown) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid capacity request");
   const input = value as Record<string, unknown>;
-  if (input.action === "team") return team(requireText(input.self, "chatId"), input.request as TeamRequest);
+  if (input.action === "team" || input.action === "queue") {
+    return team(requireText(input.self,"chatId"), input.action === "queue" ? {action:"queue"} : input.request as TeamRequest,
+      async (parentChatId,agentId,message,teamSource) => {
+        await owner().request({action:"send",parentChatId,agentId,message,teamSource,interrupt:false});
+      }, input.action === "queue" ? input.change as import("./delivery.js").Change | undefined : undefined);
+  }
   if (input.action === "get") return owner().capacity();
   if (input.action === "set") return owner().setLimit(input.limit);
   if (input.action === "get_settings") return owner().getSettings();
