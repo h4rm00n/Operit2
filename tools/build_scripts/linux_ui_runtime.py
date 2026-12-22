@@ -121,12 +121,21 @@ def _distributor_notice(file: Path) -> tuple[str, list[Path]]:
                        if Path(name).is_relative_to("/usr/share/licenses")]
             return owner, notices
     if shutil.which("dpkg-query"):
-        try:
-            listing = command(["dpkg-query", "-S", file])
-        except subprocess.CalledProcessError:
-            # Debian's package database may retain pre-usr-merge paths.
-            aliased = Path("/") / file.relative_to("/usr") if file.is_relative_to("/usr") else file
-            listing = command(["dpkg-query", "-S", aliased])
+        # ldd may report merged-symlink paths (/lib/...) or pre-usr-merge ones
+        # (/usr/lib/...); the canonical path and both spellings all reach the
+        # same database entry, and an unknown owner degrades to skipping.
+        if file.is_relative_to("/usr"):
+            aliased = Path("/") / file.relative_to("/usr")
+        else:
+            aliased = file
+        for candidate in (file, Path(file).resolve(), aliased):
+            try:
+                listing = command(["dpkg-query", "-S", candidate])
+                break
+            except subprocess.CalledProcessError:
+                continue
+        else:
+            return "unattributed", []
         owner = listing.split(": ", 1)[0].split(":", 1)[0]
         return owner, [Path("/usr/share/doc") / owner / "copyright"]
     if shutil.which("pacman"):

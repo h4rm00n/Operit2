@@ -23,6 +23,10 @@ add_library(${PLUGIN_NAME} SHARED
 )
 
 apply_standard_settings(${PLUGIN_NAME})
+# The webview sources use C++17 features (structured bindings); requesting the
+# standard explicitly keeps compilers whose default is older (clang < 16)
+# from rejecting them under -Werror.
+target_compile_features(${PLUGIN_NAME} PRIVATE cxx_std_17)
 set_target_properties(${PLUGIN_NAME} PROPERTIES
   CXX_VISIBILITY_PRESET hidden
 )

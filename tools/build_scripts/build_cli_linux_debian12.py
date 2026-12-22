@@ -49,8 +49,12 @@ PASSTHROUGH_ENV_VARS = (
 
 
 def native_ui_image_tag(arch: str) -> str:
-    """Keep architecture-specific native runtime builders separate from older CLI-only images."""
-    return f"{IMAGE_TAG}-{arch}-native-ui-v1"
+    """Keep architecture-specific native runtime builders separate from older CLI-only images.
+
+    v2 adds the desktop app build dependencies (ninja, WebKitGTK 4.1, FFmpeg, VAAPI,
+    appindicator, lzma) shared by the CLI and Flutter app flows; v3 adds llvm-14
+    for the native-assets linker (llvm-ar beside the clang toolchain)."""
+    return f"{IMAGE_TAG}-{arch}-native-ui-v3"
 
 
 def parse_args() -> argparse.Namespace:
@@ -137,6 +141,32 @@ def reset_workspace_entry(path: Path) -> None:
         path.unlink(missing_ok=True)
 
 
+def copy_workspace_entry(source: Path, target: Path) -> None:
+    """Materialize one tracked entry cheaply and without sharing writable state.
+
+    Symlinks are recreated rather than copied. Regular files prefer a reflink
+    clone (btrfs/XFS CoW): the container sees identical content without the host
+    paying storage, while later in-container writes stay private. Hard links are
+    deliberately avoided because build steps rewrite some tracked files. ``cp
+    --reflink=auto`` degrades to a full copy on filesystems without CoW support.
+    """
+    if source.is_symlink():
+        if target.is_symlink() and os.readlink(target) == os.readlink(source):
+            return
+        reset_workspace_entry(target)
+        os.symlink(os.readlink(source), target)
+        return
+    if (target.is_file() and not target.is_symlink()
+            and source.stat().st_size == target.stat().st_size
+            and source.stat().st_mtime_ns == target.stat().st_mtime_ns):
+        return
+    reset_workspace_entry(target)
+    clone = subprocess.run(["cp", "--reflink=auto", "--preserve=mode,timestamps",
+                            str(source), str(target)])
+    if clone.returncode != 0:
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
 def sync_workspace(repo_root: Path, workspace: Path) -> None:
     """Copy only tracked sources while retaining caches created by the container itself."""
     names = {name for name in git_files(repo_root) if (repo_root / name).exists() or (repo_root / name).is_symlink()}
@@ -149,11 +179,9 @@ def sync_workspace(repo_root: Path, workspace: Path) -> None:
     for name in names:
         source, target = repo_root / name, workspace / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        if source.is_symlink() or target.is_symlink() or target.is_dir():
-            reset_workspace_entry(target)
         if source.is_symlink() and not source.resolve().is_relative_to(repo_root.resolve()):
             raise RuntimeError(f"Tracked symlink leaves the source tree: {source}")
-        shutil.copy2(source, target, follow_symlinks=False)
+        copy_workspace_entry(source, target)
     for option, paths in [("--force-remove", previous - names), ("--add", names)]:
         subprocess.run(["git", "-C", str(workspace), "update-index", "-z", option, "--stdin"],
             input=b"".join(os.fsencode(name) + b"\0" for name in sorted(paths)), check=True)
@@ -169,12 +197,19 @@ def passthrough_environment(args: argparse.Namespace) -> list[str]:
 
 
 def run_in_container(runtime: str, args: argparse.Namespace, command: list[str], arch: str,
-                     *, export_paths: tuple[str, ...] = ()) -> None:
-    """Build in a source-only copy, with tool caches and Cargo artifacts owned by the builder."""
+                     *, export_paths: tuple[str, ...] = (),
+                     extra_mounts: tuple[tuple[Path, str], ...] = (),
+                     extra_env: tuple[str, ...] = ()) -> None:
+    """Build in a source-only copy, with tool caches and Cargo artifacts owned by the builder.
+
+    ``extra_mounts`` appends ``(host_path, container_path)`` bind mounts (nested
+    ``/work`` mounts must come after the workspace entry) and ``extra_env``
+    forwards additional ``KEY=VALUE`` settings without touching the host."""
     sync_workspace(REPO_ROOT, WORKSPACE_DIR)
     cache = DEB12_WORK_DIR / arch
     mounts = [(WORKSPACE_DIR, "/work"), (DEB12_WORK_DIR / "target", f"/work/{TARGET_SUBDIR.as_posix()}"),
               (cache / "rustup", "/opt/operit-rustup"), (cache / "cargo-home", "/opt/operit-cargo")]
+    mounts.extend(extra_mounts)
     (WORKSPACE_DIR / TARGET_SUBDIR).mkdir(parents=True, exist_ok=True)
     run_command = [runtime, "run", "--rm", "--network", "host"]
     run_command += ["--userns=keep-id"] if runtime == "podman" else ["--user", f"{os.getuid()}:{os.getgid()}"]
@@ -182,6 +217,7 @@ def run_in_container(runtime: str, args: argparse.Namespace, command: list[str],
         source.mkdir(parents=True, exist_ok=True)
         run_command += ["-v", f"{source}:{target}"]
     run_command += ["-e", "HOME=/opt/operit-cargo/home", "-e", f"CARGO_TARGET_DIR=/work/{TARGET_SUBDIR.as_posix()}"]
+    run_command += [value for entry in extra_env for value in ("-e", entry)]
     subprocess.run(run_command + passthrough_environment(args) + [native_ui_image_tag(arch), *command],
                    check=True)
     for relative in export_paths:

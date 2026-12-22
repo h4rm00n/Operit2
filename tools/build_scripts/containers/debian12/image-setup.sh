@@ -33,7 +33,10 @@ apt-get update
 # required by the operit-local-models build script even without the
 # native-llm feature. The cross libc package provides the target-side
 # headers and libraries for the non-native architecture. clang + lld provide
-# the wasm32 toolchain used by ToolPkg prebuilds (music_studio DSP).
+# the wasm32 toolchain used by ToolPkg prebuilds (music_studio DSP). ninja and
+# WebKitGTK 4.1 are the Flutter Linux desktop toolchain; FFmpeg, VAAPI and
+# appindicator cover the fvp live decoder and the desktop provider; lzma is a
+# printing plugin dependency.
 cross_libc_dev=libc6-dev-arm64-cross
 if [ "$(dpkg --print-architecture)" != "amd64" ]; then
   cross_libc_dev=libc6-dev-amd64-cross
@@ -50,7 +53,15 @@ apt-get install -y --no-install-recommends \
   git \
   gnupg \
   lld \
+  llvm-14 \
+  ninja-build \
   pkg-config \
+  libavcodec-dev \
+  libavutil-dev \
+  libayatana-appindicator3-dev \
+  liblzma-dev \
+  libva-dev \
+  libwebkit2gtk-4.1-dev \
   libgtk-3-dev libatspi2.0-dev libxcomposite-dev libxrandr-dev libxtst-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpipewire-0.3-dev \
   nlohmann-json3-dev gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
