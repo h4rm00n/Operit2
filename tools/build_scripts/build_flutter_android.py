@@ -145,11 +145,13 @@ def verify_android_release_signatures(apk_path: Path, expected_signer: str) -> N
             )
             if result.returncode:
                 raise RuntimeError(f"Invalid Android APK signature in {apk.name}: {result.stderr.strip()}")
-            # apksigner prints one line per signature scheme ("Signer #N ..." in
-            # verbose form, "V1/V2/V3 Signer: ..." otherwise); all schemes share
-            # the same certificate for a Gradle-signed release, so collapse them.
+            # apksigner --print-certs writes "Signer #N certificate SHA-256
+            # digest: <hex>" — "certificate" belongs to the printed sentence,
+            # not to a colon after the signer label, so matching the latter
+            # shape finds nothing. All schemes share one certificate for a
+            # Gradle-signed release, so collapse duplicates.
             certificates = list(dict.fromkeys(re.findall(
-                r"^(?:Signer #\d+|[Vv][0-9]+ Signer): certificate SHA-256 digest: ([a-f0-9]{64})$",
+                r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$",
                 result.stdout, re.M,
             )))
             if certificates != [expected_signer]:
