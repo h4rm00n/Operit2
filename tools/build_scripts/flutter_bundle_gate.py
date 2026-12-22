@@ -4,9 +4,10 @@
 The vendored fvp plugin links the build host's FFmpeg (libavcodec/libavutil/libsw*)
 for its live decoder. Shipping the bundle to machines without those exact sonames
 repeats the upstream ``libavcodec.so.60`` failure, so this gate copies the closure
-rooted at the referenced FFmpeg libraries into ``bundle/lib`` — including their
-non-system codec dependencies — records distributor notices, and verifies every
-bundle ELF both resolves and stays within the Debian 12 glibc baseline.
+rooted at the referenced FFmpeg libraries into ``bundle/lib`` — excluding the OS
+desktop stack — records distributor notices, gives every bundled library a
+``$ORIGIN`` runpath (DT_RUNPATH does not cascade), and verifies every bundle ELF
+resolves through loader semantics and stays within the Debian 12 glibc baseline.
 """
 from __future__ import annotations
 
@@ -86,6 +87,54 @@ def highest_glibc_version(text: str) -> tuple[int, ...] | None:
     return max(versions, default=None)
 
 
+def elf_dynamic(path: Path) -> tuple[list[str], str]:
+    """Return the direct NEEDED sonames and the RUNPATH (or legacy RPATH) tag."""
+    needed: list[str] = []
+    runpath = ""
+    for line in command(["readelf", "-d", path]).splitlines():
+        match = re.search(r"\((NEEDED)\)\s+Shared library: \[(.+)\]", line)
+        if match:
+            needed.append(match.group(2))
+            continue
+        match = re.search(r"\((?:RUNPATH|RPATH)\)\s+Library (?:run|r)path: \[(.+)\]", line)
+        if match and not runpath:
+            runpath = match.group(1)
+    return needed, runpath
+
+
+def ensure_origin_runpath(bundle: Path) -> list[str]:
+    """Give every bundled library a $ORIGIN runpath so sibling imports resolve.
+
+    ``DT_RUNPATH`` is consulted only for the direct imports of the object that
+    carries it: a copied system library (Debian's libavcodec) without its own
+    runpath cannot reach its bundled siblings on a target that lacks that
+    soname — the loader reports the deepest miss as a startup failure of the
+    executable. Patching every bundle library keeps each hop of the dependency
+    chain self-contained.
+    """
+    patched: list[str] = []
+    for library in sorted((bundle / "lib").glob("*.so*")) if (bundle / "lib").is_dir() else []:
+        _, runpath = elf_dynamic(library)
+        if "$ORIGIN" in runpath:
+            continue
+        subprocess.run(["patchelf", "--set-rpath", "$ORIGIN", library], check=True)
+        patched.append(library.name)
+    return patched
+
+
+def verify_sibling_resolution(bundle: Path) -> None:
+    """Fail when a bundle ELF imports a sibling that its own runpath cannot reach."""
+    bundle_lib = bundle / "lib"
+    siblings = {path.name for path in bundle_lib.glob("*.so*")} if bundle_lib.is_dir() else set()
+    for source in bundle_executables(bundle):
+        needed, runpath = elf_dynamic(source)
+        origin = "$ORIGIN" in runpath
+        for soname in needed:
+            if soname in siblings and not origin:
+                raise RuntimeError(
+                    f"{source} imports bundled {soname} but has runpath '{runpath}' without $ORIGIN")
+
+
 def resolve_ffmpeg_roots(executables: list[Path], bundle_lib: Path) -> list[tuple[str, Path]]:
     """Collect (soname, path) for the FFmpeg libraries the bundle links directly."""
     roots: list[tuple[str, Path]] = []
@@ -163,6 +212,11 @@ def main() -> int:
             encoding="utf-8")
         print(f"FFmpeg gate: packaged {len(packaged)} libraries", flush=True)
 
+    patched = ensure_origin_runpath(bundle)
+    if patched:
+        print(f"Runpath gate: added $ORIGIN to {len(patched)} libraries", flush=True)
+
+    verify_sibling_resolution(bundle)
     report = verify_bundle(bundle, bundle_executables(bundle))
     print(f"glibc baseline verified ({len(report)} ELFs):", flush=True)
     for name, version in sorted(report.items()):

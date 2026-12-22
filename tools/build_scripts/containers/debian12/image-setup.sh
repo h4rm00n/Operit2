@@ -55,6 +55,7 @@ apt-get install -y --no-install-recommends \
   lld \
   llvm-14 \
   ninja-build \
+  patchelf \
   pkg-config \
   libavcodec-dev \
   libavutil-dev \

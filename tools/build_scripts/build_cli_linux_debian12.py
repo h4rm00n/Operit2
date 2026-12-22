@@ -53,8 +53,10 @@ def native_ui_image_tag(arch: str) -> str:
 
     v2 adds the desktop app build dependencies (ninja, WebKitGTK 4.1, FFmpeg, VAAPI,
     appindicator, lzma) shared by the CLI and Flutter app flows; v3 adds llvm-14
-    for the native-assets linker (llvm-ar beside the clang toolchain)."""
-    return f"{IMAGE_TAG}-{arch}-native-ui-v3"
+    for the native-assets linker (llvm-ar beside the clang toolchain); v4 adds
+    patchelf so the app bundle gate can add $ORIGIN runpaths to copied system
+    libraries (DT_RUNPATH does not cascade to a dependency's own imports)."""
+    return f"{IMAGE_TAG}-{arch}-native-ui-v4"
 
 
 def parse_args() -> argparse.Namespace:
