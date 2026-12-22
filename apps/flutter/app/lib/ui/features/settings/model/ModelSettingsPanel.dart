@@ -3627,27 +3627,12 @@ class _AvailableModelItemCard extends StatelessWidget {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: <Widget>[
-                          if (contextLengthText != null)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: colorScheme.primary.withValues(
-                                  alpha: 0.12,
-                                ),
-                                borderRadius: BorderRadius.circular(6),
-                              ),
-                              child: Text(
-                                contextLengthText,
-                                style: textTheme.labelSmall?.copyWith(
-                                  color: colorScheme.primary,
-                                  fontWeight: OperitFontWeight.bold,
-                                  fontSize: 11,
-                                ),
-                              ),
-                            ),
+                          _ModelCapabilityCapsules(
+                            modelId: model.modelId,
+                            listedName: model.listed?.name,
+                            contextLengthLabel: contextLengthText,
+                            capabilities: model.capabilities,
+                          ),
                           if (includeSource)
                             Container(
                               padding: const EdgeInsets.symmetric(
@@ -3667,10 +3652,6 @@ class _AvailableModelItemCard extends StatelessWidget {
                                   fontSize: 11,
                                 ),
                               ),
-                            ),
-                          if (model.capabilities != null)
-                            _ModelCapabilityCapsules(
-                              capabilities: model.capabilities!,
                             ),
                           if (model.catalogModelId == null &&
                               model.capabilities == null)
@@ -6285,20 +6266,13 @@ class _ProviderModelTile extends StatelessWidget {
                         ),
                       ],
                     ),
-                    if (_hasModelCapabilities(
-                          summary.capabilities,
-                          contextLabel,
-                          model.custom,
-                        ) ||
-                        _creditRateOf(model) != null) ...<Widget>[
-                      const SizedBox(height: 4),
-                      _ModelCapabilityCapsules(
-                        capabilities: summary.capabilities,
-                        contextLengthLabel: contextLabel,
-                        custom: model.custom,
-                        model: model,
-                      ),
-                    ],
+                    _ModelCapabilityCapsules(
+                      capabilities: summary.capabilities,
+                      contextLengthLabel: contextLabel,
+                      model: model,
+                      modelId: model.id,
+                      listedName: model.listed?.name,
+                    ),
                   ],
                 ),
               ),
@@ -8794,19 +8768,6 @@ class _TestModelPillButton extends StatelessWidget {
   }
 }
 
-bool _hasModelCapabilities(
-  core_proxy.ModelCapabilities? capabilities, [
-  String? contextLengthLabel,
-  bool custom = false,
-]) =>
-    custom ||
-    contextLengthLabel != null ||
-    (capabilities != null &&
-        (capabilities.toolCall ||
-            capabilities.directImage ||
-            capabilities.directAudio ||
-            capabilities.directVideo));
-
 enum _CapsuleTint { neutral, primary, free }
 
 /// The multiple of the plan's credits a listed model costs, `null` when the list says none.
@@ -8823,23 +8784,28 @@ class _ModelCapabilityCapsules extends StatelessWidget {
   const _ModelCapabilityCapsules({
     required this.capabilities,
     this.contextLengthLabel,
-    this.custom = false,
+    required this.modelId,
+    required this.listedName,
     this.model,
   });
 
-  final core_proxy.ModelCapabilities capabilities;
+  final core_proxy.ModelCapabilities? capabilities;
   final String? contextLengthLabel;
-  final bool custom;
+  final String modelId;
+  final String? listedName;
 
   /// The configured model, whose listed facts say whether the plan serves it free and at what rate.
   final core_proxy.ModelProfile? model;
 
+  /// Shows model identity and capabilities in a single wrapping row.
   @override
   Widget build(BuildContext context) {
     final l10n = context.l10n;
 
     final creditRate = _creditRateOf(model);
     final capsules = <Widget>[
+      if (modelIdPrefix(modelId, listedName: listedName) case final prefix?)
+        _CapabilityCapsule(label: prefix, tooltip: modelId),
       if (_isFreeModel(model))
         _CapabilityCapsule(
           label: l10n.settingsModelFreeBadge,
@@ -8853,7 +8819,7 @@ class _ModelCapabilityCapsules extends StatelessWidget {
           tooltip: l10n.settingsModelCreditRate(creditRate.toStringAsFixed(2)),
           tint: _CapsuleTint.neutral,
         ),
-      if (custom)
+      if (model?.custom == true)
         _CapabilityCapsule(
           label: l10n.settingsModelCustomBadge,
           tooltip: l10n.settingsModelCustomModel,
@@ -8865,25 +8831,25 @@ class _ModelCapabilityCapsules extends StatelessWidget {
           tooltip: l10n.settingsModelContextLengthValue(contextLengthLabel!),
           tint: _CapsuleTint.neutral,
         ),
-      if (capabilities.toolCall)
+      if (capabilities?.toolCall == true)
         _CapabilityCapsule(
           label: l10n.settingsModelCapabilityToolCall,
           tooltip: l10n.settingsModelToolCall,
           tint: _CapsuleTint.primary,
         ),
-      if (capabilities.directImage)
+      if (capabilities?.directImage == true)
         _CapabilityCapsule(
           label: l10n.settingsModelCapabilityImage,
           tooltip: l10n.settingsModelDirectImage,
           tint: _CapsuleTint.primary,
         ),
-      if (capabilities.directAudio)
+      if (capabilities?.directAudio == true)
         _CapabilityCapsule(
           label: l10n.settingsModelCapabilityAudio,
           tooltip: l10n.settingsModelDirectAudio,
           tint: _CapsuleTint.primary,
         ),
-      if (capabilities.directVideo)
+      if (capabilities?.directVideo == true)
         _CapabilityCapsule(
           label: l10n.settingsModelCapabilityVideo,
           tooltip: l10n.settingsModelDirectVideo,
@@ -8896,7 +8862,7 @@ class _ModelCapabilityCapsules extends StatelessWidget {
     }
 
     return Padding(
-      padding: const EdgeInsets.only(top: 2),
+      padding: EdgeInsets.only(top: model == null ? 2 : 6),
       child: Wrap(spacing: 5, runSpacing: 3, children: capsules),
     );
   }
@@ -9733,8 +9699,12 @@ class _FunctionModelOptionTile extends StatelessWidget {
                       const SizedBox(height: 2),
                       Row(
                         children: <Widget>[
-                          _ModelCapabilityCapsules(
-                            capabilities: summary.capabilities,
+                          Flexible(
+                            child: _ModelCapabilityCapsules(
+                              capabilities: summary.capabilities,
+                              modelId: summary.modelId,
+                              listedName: summary.listedName,
+                            ),
                           ),
                           if (!enabled &&
                               unsupportedReason != null) ...<Widget>[

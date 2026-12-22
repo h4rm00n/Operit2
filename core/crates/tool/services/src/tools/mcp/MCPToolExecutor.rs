@@ -360,6 +360,12 @@ impl MCPToolExecutor {
     #[allow(non_snake_case)]
     /// Invokes one MCP tool and converts its structured response into tool result text.
     pub async fn invoke(&self, tool: &AITool, saveTarget: Option<&ImageSaveTarget>) -> ToolResult {
+        self.invokeWithInputs(tool, saveTarget, None).await
+    }
+
+    /// Uses only the current invocation's owner to resolve server-requested input.
+    async fn invokeWithInputs(&self, tool: &AITool, saveTarget: Option<&ImageSaveTarget>,
+        inputs: Option<&dyn crate::tools::mcp_runtime::plugins::MCPBridge::McpInputHandler>) -> ToolResult {
         let toolNameParts = tool.name.split(':').collect::<Vec<_>>();
         if toolNameParts.len() < 2 {
             return ToolResult {
@@ -427,7 +433,7 @@ impl MCPToolExecutor {
         } else {
             convertedParameters
         };
-        let response = mcpClient.callToolWithArguments(&actualToolName, convertedParameters).await;
+        let response = mcpClient.callToolWithInputs(&actualToolName, Value::Object(convertedParameters.into_iter().collect()), inputs).await;
         if response
             .get("success")
             .and_then(Value::as_bool)
@@ -527,7 +533,8 @@ impl AsyncToolExecutor for MCPToolExecutor {
     fn invokeAndStreamAsync<'a>(&'a self, tool: &'a AITool, context: &'a crate::ToolExecutionManager::ToolInvocationContext) -> ToolInvocationFuture<'a> {
         Box::pin(async move {
             let saveTarget = ImageSaveTarget::resolve(&self.host, context.turnSnapshot());
-            vec![self.invoke(tool, saveTarget.as_ref()).await]
+            let support = context.host().runtimeSupport();
+            vec![self.invokeWithInputs(tool, saveTarget.as_ref(), support.mcpInputHandler()).await]
         })
     }
 }

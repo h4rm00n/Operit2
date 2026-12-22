@@ -4,7 +4,6 @@ from app_build_options import add_app_build_options, apply_app_build_options, fl
 import argparse
 import copy
 import hashlib
-import io
 import json
 import os
 import re
@@ -76,6 +75,18 @@ OHOS_SHERPA_ARTIFACTS = {
 LIBCLANG_PACKAGE_VERSION = "21.1.8"
 OHOS_REQUIRED_SDK_COMPONENTS = ("ets", "js", "native", "previewer", "toolchains")
 OHOS_SIGNING_SECRET_OPTIONS = {"-keyPwd", "-keystorePwd"}
+OHOS_SDK_PATCH_DIR = REPO_ROOT / "tools" / "build_scripts" / "ohos_sdk_patches"
+OHOS_HMS_SHARE_DECLARATION_NAME = "@hms.collaboration.systemShare.d.ts"
+OHOS_ETS_LOADER_MODULE_PREFIX_PATCHES = (
+    (
+        "let sdkConfigPrefix = 'ohos|system|kit|arkts';",
+        "let sdkConfigPrefix = 'ohos|system|kit|arkts|hms';",
+    ),
+    (
+        "  sdkConfigPrefix = 'ohos|system|kit';",
+        "  sdkConfigPrefix = 'ohos|system|kit|hms';",
+    ),
+)
 
 
 @dataclass(frozen=True)
@@ -707,10 +718,9 @@ def copy_ohos_flutter_hars(target: OhosTargetPlatform, mode: str) -> None:
             engine_root / f"{platform.value}{directory_suffix}" / platform.native_har(mode),
             OHOS_HAR_DIR / platform.native_har(mode),
         )
-    patch_ohos_flutter_embedding_har(OHOS_HAR_DIR / embedding)
 
 
-# Clears the unpacked Flutter embedding package so ohpm expands the patched HAR.
+# Clears the unpacked Flutter embedding package so ohpm expands the current SDK HAR.
 def clear_ohos_flutter_embedding_package_cache(mode: str) -> None:
     package_cache = OHOS_PROJECT_DIR / "oh_modules" / ".ohpm" / f"@ohos+flutter_ohos@file+har+flutter_embedding_{mode}.har"
     package_link = OHOS_PROJECT_DIR / "oh_modules" / "@ohos" / "flutter_ohos"
@@ -724,80 +734,6 @@ def clear_ohos_flutter_embedding_package_cache(mode: str) -> None:
             package_link.unlink()
     if package_cache.exists():
         shutil.rmtree(package_cache)
-
-
-# Patches the Flutter OHOS embedding HAR to compile against the local OpenHarmony SDK API surface.
-def patch_ohos_flutter_embedding_har(har_path: Path) -> None:
-    replacements = ohos_flutter_embedding_replacements()
-    patched_members: set[str] = set()
-    source_members: list[tuple[tarfile.TarInfo, bytes]] = []
-    with tarfile.open(har_path, "r:gz") as source_har:
-        for member in source_har.getmembers():
-            file_object = source_har.extractfile(member) if member.isfile() else None
-            data = file_object.read() if file_object is not None else b""
-            if member.name in replacements:
-                text = data.decode("utf-8")
-                for old, new in replacements[member.name]:
-                    text = replace_required(text, old, new, member.name)
-                data = text.encode("utf-8")
-                member.size = len(data)
-                patched_members.add(member.name)
-            source_members.append((member, data))
-    missing_members = set(replacements) - patched_members
-    if missing_members:
-        raise RuntimeError(f"Flutter OHOS embedding HAR layout changed, missing members: {sorted(missing_members)}")
-    rebuilt_har = har_path.with_suffix(har_path.suffix + ".tmp")
-    with tarfile.open(rebuilt_har, "w:gz") as target_har:
-        for member, data in source_members:
-            if member.isfile():
-                target_har.addfile(member, io.BytesIO(data))
-            else:
-                target_har.addfile(member)
-    rebuilt_har.replace(har_path)
-
-
-# Returns SDK compatibility and MethodChannel response fixes for the Flutter OHOS embedding.
-def ohos_flutter_embedding_replacements() -> dict[str, list[tuple[str, str]]]:
-    return {
-        "package/src/main/ets/embedding/engine/systemchannels/PlatformChannel.ets": [
-            (
-                "            this.platform.platformMessageHandler.showSystemUiMode(mode);\n",
-                "            this.platform.platformMessageHandler.showSystemUiMode(mode);\n"
-                "            result.success(null);\n",
-            ),
-        ],
-        "package/src/main/ets/embedding/ohos/KeyEventHandler.ets": [
-            (
-                "      // Use event.isCapsLockOn to check CapsLock state\n"
-                "      const isCapsLockOn = event.isCapsLockOn !== undefined ? event.isCapsLockOn : false;",
-                "      // Uses the ArkUI modifier state API for CapsLock.\n"
-                "      const isCapsLockOn = this.getModifierKeyStateSafe(event, ['CapsLock']);",
-            ),
-            (
-                "          // Use event.isNumLockOn to check NumLock state\n"
-                "          const isNumLockOn = event.isNumLockOn !== undefined ? event.isNumLockOn : true; // Default to true if not available",
-                "          // Uses the ArkUI modifier state API for NumLock.\n"
-                "          const isNumLockOn = this.getModifierKeyStateSafe(event, ['NumLock']);",
-            ),
-        ],
-        "package/src/main/ets/embedding/ohos/PiPVisibilityBridge.ets": [
-            (
-                "      const mode = await window.getGlobalWindowMode();\n"
-                "      return (mode & window.GlobalWindowMode.PIP) !== 0;",
-                "      const windowModule = window as ESObject;\n"
-                "      const mode = await windowModule.getGlobalWindowMode();\n"
-                "      const globalWindowMode = windowModule.GlobalWindowMode as ESObject;\n"
-                "      return (mode & (globalWindowMode.PIP as number)) !== 0;",
-            ),
-        ],
-    }
-
-
-# Replaces an expected source fragment and reports the member when the fragment is absent.
-def replace_required(text: str, old: str, new: str, member_name: str) -> str:
-    if old not in text:
-        raise RuntimeError(f"Flutter OHOS embedding source changed, patch fragment missing in {member_name}")
-    return text.replace(old, new)
 
 
 # Stages complete plugin packages so native modules retain sibling source paths.
@@ -1120,7 +1056,48 @@ def select_ohos_sdk_version(sdk_dir: Path, target: OhosTargetPlatform = OhosTarg
 def verify_ohos_sdk_preflight(target: OhosTargetPlatform = OhosTargetPlatform.ARM64) -> None:
     sdk_dir = ohos_sdk_dir()
     verify_ohos_hvigor_sdk_components(sdk_dir)
+    patch_ohos_sdk_hms_share_api(sdk_dir)
     select_ohos_sdk_version(sdk_dir, target)
+
+
+# Adds the HMS Share Kit module to every requested OpenHarmony SDK version that lacks it.
+def patch_ohos_sdk_hms_share_api(sdk_dir: Path) -> None:
+    for version in ohos_requested_sdk_versions():
+        version_dir = sdk_dir / version
+        if version_dir.is_dir():
+            apply_ohos_sdk_hms_share_api_patch(version_dir)
+
+
+# Copies the HMS Share Kit declaration and enables the hms prefix in one OpenHarmony SDK version.
+def apply_ohos_sdk_hms_share_api_patch(version_dir: Path) -> None:
+    declaration = version_dir / "ets" / "api" / OHOS_HMS_SHARE_DECLARATION_NAME
+    if not declaration.is_file():
+        source = OHOS_SDK_PATCH_DIR / OHOS_HMS_SHARE_DECLARATION_NAME
+        if not source.is_file():
+            raise RuntimeError(f"HMS Share Kit declaration patch source is missing: {source}")
+        declaration.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, declaration)
+        print(f"+ patched OpenHarmony SDK declaration: {declaration}", flush=True)
+    loader = version_dir / "ets" / "build-tools" / "ets-loader" / "main.js"
+    if not loader.is_file():
+        raise RuntimeError(f"OpenHarmony ETS loader is missing: {loader}")
+    content = loader.read_text(encoding="utf-8")
+    patched = content
+    for old, new in OHOS_ETS_LOADER_MODULE_PREFIX_PATCHES:
+        if new in patched:
+            continue
+        if old not in patched:
+            raise RuntimeError(
+                f"OpenHarmony ETS loader changed, module prefix fragment missing in {loader}: {old.strip()}"
+            )
+        patched = patched.replace(old, new, 1)
+    if patched == content:
+        return
+    backup = loader.with_name(loader.name + ".orig")
+    if not backup.exists():
+        shutil.copyfile(loader, backup)
+    loader.write_text(patched, encoding="utf-8")
+    print(f"+ patched OpenHarmony SDK ETS loader: {loader}", flush=True)
 
 
 # Verifies SDK components required by the HarmonyOS Hvigor project configuration.

@@ -2661,6 +2661,7 @@ dependencies = [
  "async-trait",
  "axum",
  "futures-util",
+ "glob",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -2670,6 +2671,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tower",
+ "windows-registry",
 ]
 
 [[package]]
@@ -3144,7 +3146,7 @@ dependencies = [
 
 [[package]]
 name = "operit-runtime"
-version = "2.0.0-preview.54"
+version = "2.0.0-rc.2"
 dependencies = [
  "aes",
  "arc-swap",
@@ -3244,6 +3246,7 @@ dependencies = [
  "operit-edge-contract",
  "operit-host-api",
  "operit-host-native-filesystem",
+ "operit-host-native-http",
  "operit-host-native-scheduler",
  "operit-host-native-storage",
  "operit-host-native-terminal",
@@ -3309,6 +3312,7 @@ dependencies = [
  "operit-host-native-terminal",
  "serde",
  "serde_json",
+ "url",
  "uuid",
 ]
 
@@ -6124,6 +6128,17 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-registry"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
+dependencies = [
+ "windows-link",
+ "windows-result",
+ "windows-strings",
+]
 
 [[package]]
 name = "windows-result"

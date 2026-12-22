@@ -163,6 +163,9 @@ void main() {
             OfficialExtensionsScreen,
             skipOffstage: false,
           );
+          final backTooltip = MaterialLocalizations.of(
+            tester.element(list),
+          ).backButtonTooltip;
           final original = tester.state(list);
           final scrollable = find.descendant(
             of: list,
@@ -198,7 +201,7 @@ void main() {
               await tester.pumpAndSettle();
               expect(bridge.imports, [candidate.id]);
             }
-            await tester.tap(find.byTooltip('Back'));
+            await tester.tap(find.byTooltip(backTooltip));
             await tester.pumpAndSettle();
             expect(tester.state(list), same(original));
             expect(
@@ -213,7 +216,7 @@ void main() {
             );
           }
           expect(bridge.marketRequests, isEmpty);
-          await tester.tap(find.byTooltip('Back'));
+          await tester.tap(find.byTooltip(backTooltip));
           await tester.pumpAndSettle();
           // Disabled entrance motion can settle before shell cleanup runs.
           await tester.pump(const Duration(milliseconds: 500));
@@ -567,26 +570,34 @@ void main() {
       expect(find.byTooltip('搜索（Ctrl+F）'), findsOneWidget);
       await tester.tap(find.text('Demo $kind'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(
-        find.text('移除扩展'),
-        350,
-        scrollable: find
-            .descendant(
-              of: find.byType(ExtensionDetailScreen),
-              matching: find.byWidgetPredicate(
-                (widget) =>
-                    widget is Scrollable &&
-                    widget.axisDirection == AxisDirection.down,
-              ),
-            )
-            .first,
-      );
-      await tester.ensureVisible(find.text('移除'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('移除'));
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.widgetWithText(FilledButton, '移除'));
-      await tester.pumpAndSettle();
+      if (kind == 'toolpkg') {
+        await tester.tap(find.byIcon(Icons.more_vert_rounded).last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, '移除扩展'));
+        await tester.pumpAndSettle();
+        expect(bridge.toolpkgDeleted, isFalse);
+      } else {
+        await tester.scrollUntilVisible(
+          find.text('移除扩展'),
+          350,
+          scrollable: find
+              .descendant(
+                of: find.byType(ExtensionDetailScreen),
+                matching: find.byWidgetPredicate(
+                  (widget) =>
+                      widget is Scrollable &&
+                      widget.axisDirection == AxisDirection.down,
+                ),
+              )
+              .first,
+        );
+        await tester.ensureVisible(find.text('移除'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('移除'));
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.widgetWithText(FilledButton, '移除'));
+        await tester.pumpAndSettle();
+      }
       await tester.tap(find.widgetWithText(FilledButton, '移除'));
       await tester.pumpAndSettle();
       expect(
@@ -1750,6 +1761,8 @@ void main() {
             'updatedAt': '${date}T12:00:00Z',
           }),
       ];
+      bridge.marketTotal = entries.length;
+      bridge.marketPageSize = entries.length;
       bridge.marketPages[('updated', 1)] = entries;
       bridge.marketPages[('downloads', 1)] = entries;
       final sort = ValueNotifier(MarketSortOption.updated);
@@ -2058,6 +2071,7 @@ class _CatalogBridge extends OperitRuntimeBridge {
   final marketPages = <(String, int), List<core_proxy.MarketEntrySummary>>{};
   final marketRequests = <(String, int)>[];
   int marketTotal = 0;
+  int marketPageSize = 2;
   int? failedMarketPage;
   final categories = <core_proxy.MarketCategoryInfo>[];
   bool enabled = false;
@@ -2215,7 +2229,7 @@ class _CatalogBridge extends OperitRuntimeBridge {
           generatedAt: null,
           sort: sort,
           page: page,
-          pageSize: 2,
+          pageSize: marketPageSize,
           total: marketTotal,
           items: marketPages[(sort, page)] ?? <core_proxy.MarketEntrySummary>[],
         ).toJson();

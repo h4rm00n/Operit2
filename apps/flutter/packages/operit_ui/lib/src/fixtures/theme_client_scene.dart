@@ -633,6 +633,8 @@ class _PreviewBubble extends StatelessWidget {
       style: TextStyle(
         color: textColor,
         fontFamily: bubbleStyle ? fontFamily : null,
+        height: user ? null : snapshot.aiMarkdownLineHeight,
+        letterSpacing: user ? null : snapshot.aiMarkdownLetterSpacing,
       ),
     );
     final content = Padding(
@@ -756,6 +758,7 @@ class _PreviewComposerState extends State<_PreviewComposer> {
     final scheme = Theme.of(context).colorScheme;
     final body = switch (snapshot.inputStyle) {
       ThemePreferenceDefaults.INPUT_STYLE_AGENT => ThemeAgentComposerBody(
+        settingsRightMargin: snapshot.chatSettingsButtonRightMargin,
         editor: ThemeComposerTextEditor(
           controller: _controller,
           focusNode: _focusNode,
@@ -845,6 +848,7 @@ class _PreviewComposerState extends State<_PreviewComposer> {
           transparentSurface:
               snapshot.surfaceStyleFor(ThemeSurfaceRegion.input) !=
               ThemeSurfaceStyle.normal,
+          settingsRightMargin: snapshot.chatSettingsButtonRightMargin,
           settings: ThemeComposerIconTarget(
             icon: Icons.tune_outlined,
             color: scheme.onSurfaceVariant,

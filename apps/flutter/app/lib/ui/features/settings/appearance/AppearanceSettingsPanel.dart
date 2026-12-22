@@ -944,6 +944,61 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
     final chatPaddingText = chatPadding <= 0
         ? l10n.settingsAppearanceChatHorizontalPaddingEdge
         : '${chatPadding.round()} px';
+    const defaults = ThemePreferenceDefaults.snapshot;
+
+    /// Builds one live, independently resettable layout adjustment.
+    Widget layoutSlider({
+      required IconData icon,
+      required String label,
+      required String detail,
+      required double value,
+      required double defaultValue,
+      required double min,
+      required double max,
+      required double step,
+      required String Function(double) format,
+      required ValueChanged<double> preview,
+      required Future<void> Function(double) save,
+    }) {
+      final current = value.clamp(min, max);
+      double snap(double next) =>
+          ((next / step).round() * step).clamp(min, max);
+      return SizedBox(
+        height: 38,
+        child: Row(
+          children: [
+            Expanded(
+              child: Tooltip(
+                message: detail,
+                child: SatinScrubCapsule(
+                  icon: icon,
+                  label: label,
+                  valueText: format(current),
+                  value: current,
+                  min: min,
+                  max: max,
+                  tickCount: 8,
+                  isActiveValue: (current - defaultValue).abs() > 0.001,
+                  onChanged: (next) => preview(snap(next)),
+                  onChangeEnd: (next) => unawaited(save(snap(next))),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: l10n.settingsAppearanceResetLayoutValue,
+              icon: const Icon(Icons.restart_alt, size: 15),
+              visualDensity: VisualDensity.compact,
+              onPressed: (current - defaultValue).abs() <= 0.001
+                  ? null
+                  : () {
+                      preview(defaultValue);
+                      unawaited(save(defaultValue));
+                    },
+            ),
+          ],
+        ),
+      );
+    }
 
     return <Widget>[
       SatinSectionCard(
@@ -3984,21 +4039,28 @@ Future<void> _showBubbleImageAdjustDialog(
             onContentPaddingChanged: (value) => contentPadding = value,
             previewBuilder: (context, style, padding) => BubbleSurface(
               color: previewColor,
-              borderRadius: BorderRadius.circular(
-                (isUser
-                        ? snapshot.bubbleUserRoundedCornersEnabled
-                        : snapshot.bubbleAiRoundedCornersEnabled)
-                    ? 12
-                    : 4,
-              ),
+              borderRadius:
+                  (isUser
+                      ? snapshot.bubbleUserRoundedCornersEnabled
+                      : snapshot.bubbleAiRoundedCornersEnabled)
+                  ? BorderRadius.circular(16)
+                  : BorderRadius.zero,
               imageStyle: style,
               child: Padding(
                 padding: padding,
                 child: Text(
                   l10n.settingsAppearanceBubbleImagePreviewText,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodyMedium?.copyWith(color: previewTextColor),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: previewTextColor,
+                    fontFamily: operitMessageFontFamily(
+                      snapshot,
+                      isUser: isUser,
+                    ),
+                    fontFamilyFallback: operitMessageFontFamilyFallback(
+                      snapshot,
+                      isUser: isUser,
+                    ),
+                  ),
                 ),
               ),
             ),

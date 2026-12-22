@@ -25,6 +25,7 @@ import '../common/layout/ApplicationZoomPreferences.dart';
 import '../features/chat/tts/TtsFloatingPanel.dart';
 import '../features/startup/RuntimeActivityOverlay.dart';
 import '../../core/host/browser/RuntimeBrowserOwnerHost.dart';
+import '../../core/host/RuntimeInputDialog.dart';
 import '../window/DesktopWindowChrome.dart';
 import 'OperitThemeAssets.dart';
 import 'ThemeAppearanceErrorScreen.dart';
@@ -546,6 +547,7 @@ class _OperitMaterialApp extends StatelessWidget {
           children: <Widget>[
             Positioned.fill(
               child: RuntimeBrowserOwnerHost(
+                key: hostInteractionHostsEnabled ? RuntimeInputDialog.anchor : null,
                 enabled: hostInteractionHostsEnabled,
                 child: child,
               ),
@@ -883,6 +885,9 @@ class OperitThemeController {
     bool? useBackgroundBlur,
     double? backgroundBlurRadius,
     double? chatContentHorizontalPadding,
+    double? chatSettingsButtonRightMargin,
+    double? aiMarkdownLineHeight,
+    double? aiMarkdownLetterSpacing,
     double? fontScale,
   }) {
     // Keep slider previews local until their explicit save operation.
@@ -893,6 +898,9 @@ class OperitThemeController {
       useBackgroundBlur: useBackgroundBlur,
       backgroundBlurRadius: backgroundBlurRadius,
       chatContentHorizontalPadding: chatContentHorizontalPadding,
+      chatSettingsButtonRightMargin: chatSettingsButtonRightMargin,
+      aiMarkdownLineHeight: aiMarkdownLineHeight,
+      aiMarkdownLetterSpacing: aiMarkdownLetterSpacing,
       fontScale: fontScale,
     );
     _themePreferenceSnapshot = snapshot;
@@ -944,6 +952,9 @@ class OperitThemeController {
     double? bubbleAiContentPaddingLeft,
     double? bubbleAiContentPaddingRight,
     double? chatContentHorizontalPadding,
+    double? chatSettingsButtonRightMargin,
+    double? aiMarkdownLineHeight,
+    double? aiMarkdownLetterSpacing,
     String? fontType,
     String? systemFontName,
     bool? useCustomFont,
@@ -1026,6 +1037,9 @@ class OperitThemeController {
       bubbleAiContentPaddingLeft: bubbleAiContentPaddingLeft,
       bubbleAiContentPaddingRight: bubbleAiContentPaddingRight,
       chatContentHorizontalPadding: chatContentHorizontalPadding,
+      chatSettingsButtonRightMargin: chatSettingsButtonRightMargin,
+      aiMarkdownLineHeight: aiMarkdownLineHeight,
+      aiMarkdownLetterSpacing: aiMarkdownLetterSpacing,
       fontType: fontType,
       systemFontName: systemFontName,
       useCustomFont: useCustomFont,
@@ -1403,6 +1417,9 @@ ThemePreferenceSnapshot _themePreferenceSnapshotWith(
   bool? useBackgroundBlur,
   double? backgroundBlurRadius,
   double? chatContentHorizontalPadding,
+  double? chatSettingsButtonRightMargin,
+  double? aiMarkdownLineHeight,
+  double? aiMarkdownLetterSpacing,
   double? fontScale,
 }) {
   return ThemePreferenceSnapshot(
@@ -1494,6 +1511,11 @@ ThemePreferenceSnapshot _themePreferenceSnapshotWith(
     bubbleAiContentPaddingRight: snapshot.bubbleAiContentPaddingRight,
     chatContentHorizontalPadding:
         chatContentHorizontalPadding ?? snapshot.chatContentHorizontalPadding,
+    chatSettingsButtonRightMargin:
+        chatSettingsButtonRightMargin ?? snapshot.chatSettingsButtonRightMargin,
+    aiMarkdownLineHeight: aiMarkdownLineHeight ?? snapshot.aiMarkdownLineHeight,
+    aiMarkdownLetterSpacing:
+        aiMarkdownLetterSpacing ?? snapshot.aiMarkdownLetterSpacing,
     customUserAvatarUri: snapshot.customUserAvatarUri,
     avatarShape: snapshot.avatarShape,
     avatarCornerRadius: snapshot.avatarCornerRadius,

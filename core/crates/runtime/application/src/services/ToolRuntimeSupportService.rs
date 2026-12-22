@@ -3,6 +3,9 @@ use std::sync::{Arc, OnceLock, RwLock};
 
 #[path = "compat/v1/ChatArchive.rs"]
 mod v1_chat_archive;
+#[path = "McpInputs.rs"]
+mod mcp_inputs;
+use operit_tools::tools::mcp_runtime::plugins::MCPBridge::McpInputHandler;
 
 use operit_host_api::HostEnvironmentDescriptor;
 use operit_model::FunctionType::FunctionType;
@@ -251,6 +254,13 @@ impl RuntimeToolSupport {
 }
 
 impl ToolRuntimeSupport for RuntimeToolSupport {
+    /// Advertises interactive inputs only while an owner is listening.
+    fn mcpInputHandler(&self) -> Option<&dyn McpInputHandler> {
+        crate::services::RuntimeHostInteractionService::hasSystemCollector(
+            &self.hostManager.ownerInteractionScope,
+        ).then_some(self)
+    }
+
     /// Installs the live command handler once when the owning Core is composed.
     fn bindCoreLinkCommandHandler(&self, handler: operit_tools::runtime_support::CoreLinkCommandHandler) -> Result<(), String> {
         self.coreLinkCommandHandler.set(handler).map_err(|_| "Core network command handler is already installed".into())
@@ -1168,19 +1178,36 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
         &'a self,
         request: RuntimeChatCallRequest,
     ) -> ToolRuntimeSupportFuture<'a, Result<String, String>> {
-        Box::pin(async move {
-            let chatId = operit_tools::ToolExecutionManager::ToolExecutionManager::currentToolRuntimeContext()
-                .and_then(|context| context.callerChatId);
-            let modelErrors = self.chatRuntimeHolder.lock().await
+        Box::pin(async move { self.prepareFunctionalModel(request, None)().await.map(|(_, text)| text) })
+    }
+}
+
+impl RuntimeToolSupport {
+    /// Captures the originating chat before creating the local provider future on its executor.
+    fn prepareFunctionalModel(
+        &self,
+        request: RuntimeChatCallRequest,
+        sampling: Option<mcp_inputs::SamplingOptions>,
+    ) -> impl FnOnce() -> ToolRuntimeSupportFuture<'static, Result<(String, String), String>> + Send + 'static {
+        let chatId = operit_tools::ToolExecutionManager::ToolExecutionManager::currentToolRuntimeContext()
+            .and_then(|context| context.callerChatId);
+        let bindings = self.runtimeBindings().cloned();
+        let hostManager = self.hostManager.clone();
+        let chatRuntimeHolder = self.chatRuntimeHolder.clone();
+        move || Box::pin(async move {
+            let modelErrors = chatRuntimeHolder.lock().await
                 .getCore(ChatRuntimeSlot::MAIN).messageProcessingDelegate.toastEventFlow.clone();
             let providerErrors = modelErrors.clone();
-            let bindings = self.runtimeBindings()?.clone();
+            let bindings = bindings?;
             let mut service =
                 EnhancedAIService::new(bindings.toolHandler, bindings.providerRuntimeContext);
-            let (modelConfig, modelParameters, aiService) = service
+            let (modelConfig, mut modelParameters, aiService) = service
                 .multi_service_manager
                 .getServiceBundleForFunction(request.functionType.clone())
                 .map_err(|error| error.to_string())?;
+            if let Some(options) = &sampling {
+                options.apply(&mut modelParameters);
+            }
             let providerModel = {
                 let provider = aiService.lock().await;
                 provider.provider_model()
@@ -1233,7 +1260,11 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                 }
             }).await;
             if let Some(error) = eventError { return Err(error); }
-            let output = operit_model::MessagePartCodec::MessagePartCodec::assistantMarkup(state.parts());
+            let output = if sampling.is_some() {
+                operit_model::MessagePartCodec::MessagePartCodec::visibleText(state.parts())
+            } else {
+                operit_model::MessagePartCodec::MessagePartCodec::assistantMarkup(state.parts())
+            };
             ensure_response_completed(response.as_ref()).map_err(|error| {
                 let message = error.to_string();
                 modelErrors.set_value(Some(message.clone()));
@@ -1277,7 +1308,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                     Some(cost) => cost,
                     None => (0.0, String::new()),
                 };
-                operit_store::repository::UsageStatisticsStore::UsageStatisticsStore::new(self.hostManager.runtimeStorageHost.clone().ok_or("Runtime storage is unavailable")?, self.hostManager.runtimeSqliteHost.clone().ok_or("Runtime SQLite is unavailable")?)
+                operit_store::repository::UsageStatisticsStore::UsageStatisticsStore::new(hostManager.runtimeStorageHost.clone().ok_or("Runtime storage is unavailable")?, hostManager.runtimeSqliteHost.clone().ok_or("Runtime SQLite is unavailable")?)
                     .recordProviderModelRequestDetailed(
                         operit_store::repository::UsageStatisticsStore::UsageRequestCapture {
                             reportedUsage,
@@ -1307,7 +1338,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                     )
                     .map_err(|error| error.to_string())?;
             }
-            Ok(output)
+            Ok((modelConfig.modelId, output))
         })
     }
 
@@ -1377,7 +1408,7 @@ async fn runAdmittedChatTurn(
     };
     if admitted.cancelled.load(Ordering::Acquire) { return Ok(cancelledBeforeNativeTurn(admitted)); }
     let chatId = &admitted.handle.chatId;
-    let (participantId, message, attachments, replyTimestamp, continuation, hideUserMessage) = match &admitted.work {
+    let (participantId, message, attachments, replyTimestamp, continuation, hideUserMessage, workParentChatId) = match &admitted.work {
         AdmittedChatTurnWork::Submit { input, turn } => {
             let attachments = input.attachments.iter().map(|attachment| operit_model::AttachmentInfo::AttachmentInfo {
                 vfsPath: attachment.vfsPath.as_value().cloned(),
@@ -1427,11 +1458,11 @@ async fn runAdmittedChatTurn(
                     runtime.observeStats();
                     return result;
                 }
-                ChatInitialTurn::Execute { participantId, hideUserMessage } => (participantId.clone(), text, attachments, input.replyToMessageTimestamp.as_value().copied(), None, *hideUserMessage == Some(true)),
+                ChatInitialTurn::Execute { participantId, hideUserMessage, workParentChatId } => (participantId.clone(), text, attachments, input.replyToMessageTimestamp.as_value().copied(), None, *hideUserMessage == Some(true), workParentChatId.clone()),
             }
         }
         AdmittedChatTurnWork::Continue { userMessageTimestamp, participantId, .. } =>
-            (Some(participantId.clone()), String::new(), Vec::new(), None, Some(ChatTurnContinuation { userMessageTimestamp: *userMessageTimestamp }), false),
+            (Some(participantId.clone()), String::new(), Vec::new(), None, Some(ChatTurnContinuation { userMessageTimestamp: *userMessageTimestamp }), false, None),
     };
     let submission = {
         let mut runtime = holder.lock().await;
@@ -1443,7 +1474,7 @@ async fn runAdmittedChatTurn(
             continuation, nativeExecutionId: Some(admitted.handle.executionId.clone()), outputObserver: admitted.outputObserver.clone(), deferSequenceCompletion: true,
             deferSummary: matches!(admitted.work, AdmittedChatTurnWork::Continue { .. }),
             chatInputSubmitRequestedHandled: true, chatInputSubmittedHandled: true,
-            notifyReply: Some(false), hideUserMessage, ..ChatTurnOptions::default()
+            notifyReply: Some(false), hideUserMessage, workParentChatId, ..ChatTurnOptions::default()
         };
         // Only this authenticated plugin's own managed sends can override its child model.
         let mut selection = (None, None);

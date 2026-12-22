@@ -492,15 +492,7 @@ impl TerminalHost for AndroidTerminalHost {
                     Ok(androidMountedWorkingDirectory(&directory, &mounts))
                 },
             ),
-            "shell" => {
-                let directory = resolveHostDirectory(workingDir)?;
-                let transport = crate::terminal_privilege::privileges()?.select()?;
-                let internalRoot = requiredAndroidRuntimePath("OPERIT_ANDROID_INTERNAL_ROOT")?;
-                if androidSystemShellWorkingDirectory(&transport, &directory, &internalRoot) != directory {
-                    return Err(HostError::new("Shizuku cannot access app-private directories"));
-                }
-                Ok(directory)
-            }
+            "shell" => resolveHostDirectory(workingDir),
             value => Err(HostError::new(format!(
                 "Unsupported Android terminal type: {value}"
             ))),
@@ -1353,8 +1345,11 @@ fn initialAndroidWorkingDir(terminal: &str, terminalType: &str) -> HostResult<St
     }
     match terminalType {
         "bash" => Ok("/root".to_string()),
-        "shell" => requiredAndroidRuntimePath("OPERIT_ANDROID_INTERNAL_ROOT")
-            .map(|path| path.to_string_lossy().to_string()),
+        "shell" => match crate::terminal_privilege::privileges()?.select()? {
+            crate::terminal_privilege::ShellTransport::Shizuku => Ok("/sdcard".into()),
+            _ => requiredAndroidRuntimePath("OPERIT_ANDROID_INTERNAL_ROOT")
+                .map(|path| path.to_string_lossy().to_string()),
+        },
         value => Err(HostError::new(format!(
             "Unsupported terminal type for android host: {value}"
         ))),
@@ -1403,6 +1398,7 @@ struct AndroidPtyCommand {
     envp: Vec<CString>,
     cwd: CString,
     shizuku: bool,
+    workspace: Option<String>,
     rootArguments: Vec<String>,
     dropRootToShell: bool,
     workingDir: Option<String>,
@@ -1579,6 +1575,7 @@ fn buildAndroidChrootProcess(rootfs: &Path, workingDir: &str, mounts: &[Terminal
         envp,
         cwd: cstring("/")?,
         shizuku: false,
+        workspace: None,
         rootArguments,
         dropRootToShell: false,
         workingDir: None,
@@ -1654,6 +1651,7 @@ fn buildAndroidProotPtyCommand(
                 .ok_or_else(|| HostError::new("Proot process directory is required"))?,
         )?,
         shizuku: false,
+        workspace: None,
         rootArguments: Vec::new(),
         dropRootToShell: false,
         workingDir: None,
@@ -1723,34 +1721,6 @@ fn buildAndroidShellProcess(workingDir: &str, script: Option<&str>, managedPromp
     )
 }
 
-/// Maps app-private directories to shared storage for Shizuku system shells.
-fn androidSystemShellWorkingDirectory(
-    transport: &crate::terminal_privilege::ShellTransport,
-    workingDir: &str,
-    internalRoot: &Path,
-) -> String {
-    if *transport == crate::terminal_privilege::ShellTransport::Shizuku
-        && Path::new(workingDir).starts_with(internalRoot)
-    {
-        "/sdcard".to_string()
-    } else {
-        workingDir.to_string()
-    }
-}
-
-/// Builds the selected persistent shell with literal argv and transport-specific paths.
-fn buildAndroidSystemShellCommand(
-    transport: crate::terminal_privilege::ShellTransport,
-    workingDir: &str,
-    runtimeDir: &Path,
-    internalRoot: &Path,
-    tmpDir: &Path,
-    nativeLibraryDir: &Path,
-    systemPath: &str,
-) -> HostResult<AndroidPtyCommand> {
-    buildAndroidSystemShellProcess(None, true, transport, workingDir, runtimeDir, internalRoot, tmpDir, nativeLibraryDir, systemPath)
-}
-
 /// Supplies the full script to sh before startup; no startup text is typed into the terminal.
 fn buildAndroidSystemShellProcess(
     command: Option<&str>, managedPrompt: bool, transport: crate::terminal_privilege::ShellTransport,
@@ -1759,11 +1729,12 @@ fn buildAndroidSystemShellProcess(
 ) -> HostResult<AndroidPtyCommand> {
     use crate::terminal_privilege::ShellTransport;
 
-    let workDir = androidSystemShellWorkingDirectory(
-        &transport,
-        &nonBlank(workingDir, "working_directory")?,
-        internalRoot,
-    );
+    let workDir = nonBlank(workingDir, "working_directory")?;
+    let workspace = if transport == ShellTransport::Shizuku && Path::new(&workDir).starts_with(internalRoot) {
+        Some(format!("operit-workspace-{}", uuid::Uuid::new_v4().simple()))
+    } else {
+        None
+    };
     let ldLibraryPath = format!(
         "{}:{}",
         nativeLibraryDir.to_string_lossy(),
@@ -1793,13 +1764,30 @@ fn buildAndroidSystemShellProcess(
         ]
     };
     let mut startDirectory = workDir.clone();
-    if let Some(endpoint) = crate::runtime_common::documentEndpoint(Some(workingDir))? {
-        let proot = requiredAndroidRuntimePath("OPERIT_ANDROID_PROOT")?;
-        let loader = requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?;
+    let endpoint = match &workspace {
+        Some(endpoint) => Some(endpoint.clone()),
+        None => crate::runtime_common::documentEndpoint(Some(&workDir))?,
+    };
+    if let Some(endpoint) = endpoint {
+        // Shell can execute APK libraries directly, but cannot traverse private runtime symlinks.
+        let (proot, loader) = if transport == ShellTransport::Shizuku {
+            (nativeLibraryDir.join("liboperit_proot.so"), nativeLibraryDir.join("liboperit_loader.so"))
+        } else {
+            (requiredAndroidRuntimePath("OPERIT_ANDROID_PROOT")?, requiredAndroidRuntimePath("OPERIT_ANDROID_LOADER")?)
+        };
         environment.extend([format!("PROOT_LOADER={}", loader.to_string_lossy()),
             format!("PROOT_TMP_DIR={}", if transport == ShellTransport::Shizuku { "/data/local/tmp".into() } else { tmpDir.to_string_lossy() })]);
+        // Enter the private cwd through the live document syscalls. PRoot's initial
+        // native chdir can silently fall back to /, where no user command may run.
         let mut args = vec![proot.to_string_lossy().into_owned(), format!("--operit-document-fs={endpoint}"),
-            "-r".into(), "/".into(), "-w".into(), workDir.clone(), "/system/bin/sh".into()];
+            "-r".into(), "/".into(), "-w".into()];
+        if workspace.is_some() {
+            args.extend(["/".into(), "/system/bin/sh".into(), "-c".into(),
+                r#"cd "$1" || exit 1; shift; exec "$@""#.into(), "operit-workspace".into(), workDir.clone()]);
+        } else {
+            args.push(workDir.clone());
+        }
+        args.push("/system/bin/sh".into());
         match command { Some(script) => args.extend(["-c".into(), script.into()]), None => args.push("-i".into()) }
         commandText = format!("exec {}", args.iter().map(|arg| quoteAndroidShellArgument(arg)).collect::<Vec<_>>().join(" "));
         startDirectory = if transport == ShellTransport::Shizuku { "/".into() } else { internalRoot.to_string_lossy().into_owned() };
@@ -1855,6 +1843,7 @@ fn buildAndroidSystemShellProcess(
             cstringPath(&internalRoot)?
         },
         shizuku: transport == ShellTransport::Shizuku,
+        workspace,
         rootArguments: match transport {
             ShellTransport::Root(arguments) => arguments,
             _ => Vec::new(),
@@ -1942,6 +1931,9 @@ fn startAndroidPtyProcess(
         let request = serde_json::json!({
             "operation": "start", "argv": command.argv.iter().map(|s| s.to_string_lossy()).collect::<Vec<_>>(),
             "env": command.envp.iter().map(|s| s.to_string_lossy()).collect::<Vec<_>>(),
+            "workspace": command.workspace.as_ref().map(|endpoint| serde_json::json!({
+                "endpoint": endpoint, "path": command.workingDir,
+            })),
             "cwd": command.cwd.to_string_lossy(), "rows": rows, "cols": cols,
         });
         let response = crate::terminal_privilege::call(request)?;
@@ -2184,36 +2176,6 @@ unsafe fn dropRootToShellIdentity() {
     if libc::getuid() != SHELL_UID || libc::getgid() != SHELL_GID {
         fail(b"shell identity verification failed\n");
     }
-}
-
-/// Re-execs a standalone Android Host after applying the terminal's shell identity.
-#[cfg(target_os = "android")]
-pub fn androidExecShellProcess(arguments: &[String]) -> HostResult<()> {
-    let arguments = arguments
-        .iter()
-        .map(|argument| cstring(argument))
-        .collect::<HostResult<Vec<_>>>()?;
-    let executable = arguments
-        .first()
-        .ok_or_else(|| HostError::new("Missing Android shell executable"))?;
-    let mut pointers = arguments
-        .iter()
-        .map(|argument| argument.as_ptr())
-        .collect::<Vec<_>>();
-    pointers.push(std::ptr::null());
-    unsafe {
-        if libc::geteuid() == 0 {
-            dropRootToShellIdentity();
-        }
-        if libc::getuid() != 2000 || libc::getgid() != 2000 {
-            return Err(HostError::new("Android UI server requires shell uid/gid 2000"));
-        }
-        libc::execv(executable.as_ptr(), pointers.as_ptr());
-    }
-    Err(HostError::new(format!(
-        "Android shell exec failed: {}",
-        std::io::Error::last_os_error()
-    )))
 }
 
 #[cfg(target_os = "android")]
@@ -2629,6 +2591,7 @@ fn privilegedPtyCommand(request: &serde_json::Value) -> HostResult<AndroidPtyCom
         envp: strings("env")?,
         cwd: cstring(cwd)?,
         shizuku: false,
+        workspace: None,
         rootArguments: Vec::new(),
         dropRootToShell: true,
         workingDir: None,
@@ -2826,7 +2789,9 @@ mod tests {
         transport: crate::terminal_privilege::ShellTransport,
         directory: &str,
     ) -> AndroidPtyCommand {
-        buildAndroidSystemShellCommand(
+        buildAndroidSystemShellProcess(
+            None,
+            true,
             transport,
             directory,
             Path::new("/private/runtime"),
@@ -2871,31 +2836,35 @@ mod tests {
         assert!(!command.shizuku);
     }
 
-    /// Shizuku must not inherit private app paths that the ADB shell UID cannot access.
+    /// The VFS path and the actual shell cwd must agree even with Shizuku authorized.
     #[test]
-    fn shizuku_system_shell_has_accessible_environment_and_default_directory() {
-        for directory in ["/private/app", "/private/app/workspaces/project"] {
-            let command = system_shell(
-                crate::terminal_privilege::ShellTransport::Shizuku,
-                directory,
-            );
+    fn shizuku_mounts_private_workspace_and_keeps_shared_paths_native() {
+        let host = AndroidTerminalHost::default();
+        use crate::terminal_privilege::ShellTransport;
+        for directory in ["/private/app/workspaces/project", "/private/app/workspaces/my project"] {
+            let resolved = host.resolveWorkingDirectory(
+                ANDROID_SYSTEM_TERMINAL, "shell", "/operitapp/workspaces/project",
+                &|_| Ok(directory.into()),
+            ).unwrap();
+            let command = system_shell(ShellTransport::Shizuku, &resolved);
             assert!(command.shizuku);
             assert_eq!(command.cwd.to_str().unwrap(), "/");
-            assert_eq!(command.workingDir.as_deref(), Some("/sdcard"));
-            assert!(command.argv[2]
-                .to_str()
-                .unwrap()
-                .contains("cd '/sdcard' || exit;"));
+            assert_eq!(command.workingDir.as_deref(), Some(directory));
+            let script = command.argv[2].to_str().unwrap().replace('\\', "/");
+            let endpoint = command.workspace.as_ref().unwrap();
+            assert!(script.contains(&format!("exec '/private/lib/liboperit_proot.so' '--operit-document-fs={endpoint}'")));
+            assert!(script.contains(&format!(r#"'-w' '/' '/system/bin/sh' '-c' 'cd "$1" || exit 1; shift; exec "$@"' 'operit-workspace' '{directory}' '/system/bin/sh' '-i'"#)));
+            assert!(script.contains("PROOT_LOADER=/private/lib/liboperit_loader.so"));
+        }
+        for directory in ["/sdcard/custom", "/private/app-other/workspaces/project"] {
+            let command = system_shell(ShellTransport::Shizuku, directory);
+            assert!(command.shizuku);
+            assert_eq!(command.cwd.to_str().unwrap(), "/");
+            assert_eq!(command.workingDir.as_deref(), Some(directory));
+            assert!(command.workspace.is_none());
             for value in command.envp {
                 assert!(!value.to_str().unwrap().contains("/private/"));
             }
-        }
-        for directory in ["/sdcard/custom", "/private/app-other/workspaces/project"] {
-            let explicit = system_shell(
-                crate::terminal_privilege::ShellTransport::Shizuku,
-                directory,
-            );
-            assert_eq!(explicit.workingDir.as_deref(), Some(directory));
         }
     }
 

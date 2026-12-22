@@ -1344,6 +1344,7 @@ fn parseTurnOptions(tool: &AITool) -> Result<ChatTurnOptions, String> {
         chatInputSubmitRequestedHandled: false,
         chatInputSubmittedHandled: false,
         nativeExecutionId: None,
+        workParentChatId: None,
         outputObserver: None,
         deferSequenceCompletion: false,
         deferSummary: false,

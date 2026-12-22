@@ -15,6 +15,35 @@ import 'MarkdownNodeGrouper.dart';
 const double markdownLineHeight = 1.6;
 const double markdownLetterSpacing = 0.35;
 
+const defaultMarkdownTypography = TextStyle(
+  height: markdownLineHeight,
+  letterSpacing: markdownLetterSpacing,
+);
+
+/// Carries assistant Markdown typography through nested blocks and inline spans.
+class MarkdownTypography extends InheritedWidget {
+  const MarkdownTypography({
+    super.key,
+    required this.style,
+    required super.child,
+  });
+
+  final TextStyle style;
+
+  /// Uses the standard Markdown style outside an assistant response.
+  static TextStyle of(
+    BuildContext context, {
+    TextStyle defaultStyle = defaultMarkdownTypography,
+  }) =>
+      context.dependOnInheritedWidgetOfExactType<MarkdownTypography>()?.style ??
+      defaultStyle;
+
+  /// Invalidates already rendered nodes when typography changes.
+  @override
+  bool updateShouldNotify(MarkdownTypography oldWidget) =>
+      style != oldWidget.style;
+}
+
 /// Paints Core's semantic inline tree. This layer never reads Markdown syntax.
 TextSpan buildMarkdownInlineSpannableFromMarkdownNodes({
   required BuildContext context,
@@ -26,11 +55,8 @@ TextSpan buildMarkdownInlineSpannableFromMarkdownNodes({
   PlaceholderAlignment inlineMathAlignment = PlaceholderAlignment.baseline,
 }) {
   final style = (Theme.of(context).textTheme.bodyMedium ?? const TextStyle())
-      .copyWith(
-        color: textColor,
-        height: markdownLineHeight,
-        letterSpacing: markdownLetterSpacing,
-      )
+      .copyWith(color: textColor)
+      .merge(MarkdownTypography.of(context))
       .merge(baseStyle);
   return TextSpan(
     style: style,
@@ -132,6 +158,10 @@ InlineSpan _inlineSpan(
       ],
     );
   }
+  final scope = linkUrl == null ? null : MarkdownFileScope.maybeOf(context);
+  final file = linkUrl == null || scope == null
+      ? null
+      : markdownFileLinkPath(linkUrl);
   return TextSpan(
     text: node.type == MarkdownNodeType.htmlBreak ? '\n' : node.content,
     style: style,
@@ -141,12 +171,20 @@ InlineSpan _inlineSpan(
             linkUrl,
             (url) => openMarkdownFileLink(
               url,
-              MarkdownFileScope.maybeOf(context)?.clients,
+              scope?.clients,
               onLinkClick: onLinkClick,
               onOpenFile: MarkdownLinkScope.maybeOf(context)?.onOpenFile,
-              basePath: MarkdownFileScope.maybeOf(context)?.basePath,
-              nodeId: MarkdownFileScope.maybeOf(context)?.nodeId,
+              basePath: scope?.basePath,
+              nodeId: scope?.nodeId,
             ),
+            onSecondaryTapUp: file == null
+                ? null
+                : (details) => showMarkdownFileMenu(
+                    context,
+                    details.globalPosition,
+                    scope!,
+                    file,
+                  ),
           ),
   );
 }
@@ -175,25 +213,17 @@ class MarkdownLinkGestureOwner {
   /// Returns the recognizer for the next link in this build pass.
   TapGestureRecognizer? recognizerFor(
     String url,
-    void Function(String url)? onLinkClick,
-  ) {
+    void Function(String url)? onLinkClick, {
+    GestureTapUpCallback? onSecondaryTapUp,
+  }) {
     final destination = url.trim();
-    if (destination.isEmpty) {
-      return null;
+    if (destination.isEmpty) return null;
+    if (_count == _recognizers.length) {
+      _recognizers.add(TapGestureRecognizer());
     }
-    void openLink() {
-      activateMarkdownLink(destination, onLinkClick);
-    }
-
-    if (_count < _recognizers.length) {
-      final recognizer = _recognizers[_count];
-      recognizer.onTap = openLink;
-      _count++;
-      return recognizer;
-    }
-    final recognizer = TapGestureRecognizer()..onTap = openLink;
-    _recognizers.add(recognizer);
-    _count++;
+    final recognizer = _recognizers[_count++];
+    recognizer.onTap = () => activateMarkdownLink(destination, onLinkClick);
+    recognizer.onSecondaryTapUp = onSecondaryTapUp;
     return recognizer;
   }
 

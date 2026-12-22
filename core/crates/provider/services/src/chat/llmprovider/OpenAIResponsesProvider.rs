@@ -560,6 +560,14 @@ impl OpenAIResponsesPayloadAdapter {
                     )),
                 );
             }
+            // Replayed provider items and prebuilt input can bypass semantic history preparation.
+            if let Some(Value::Array(input)) = object.get_mut("input") {
+                for item in input {
+                    if let Some(Value::String(id)) = item.get_mut("call_id") {
+                        super::ProviderResponse::compact_tool_call_id(id);
+                    }
+                }
+            }
         }
         converted
     }
