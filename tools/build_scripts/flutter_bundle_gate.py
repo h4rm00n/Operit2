@@ -27,7 +27,8 @@ FFMPEG_FAMILY = re.compile(r"^lib(?:av|sw|postproc)[^/]*\.so(?:\..*)?$")
 # Codec libraries may use the machine's VA-API/DRM stack, which the OS owns like
 # the GPU drivers excluded by SYSTEM_LIBRARIES.
 GRAPHIC_STACK = re.compile(
-    r"^lib(?:va|drm(?:_amdgpu)?|gbm|EGL|GL(?:X|ESv2|dispatch)?|wayland-[^/]*|xcb[^/]*|X11[^/]*|xkbcommon)\.so(?:\..*)?$")
+    r"^lib(?:va|drm(?:_amdgpu)?|gbm|EGL|GL(?:X|ESv2|dispatch)?|wayland-[^/]*|xcb[^/]*|X11[^/]*|"
+    r"Xau|Xdmcp|Xext|Xfixes|Xrender|OpenCL|xkbcommon)\.so(?:\..*)?$")
 # The GLib/GTK ecosystem and the base image codecs ship with every desktop the
 # app itself already requires (the executable links the system GTK stack).
 # Bundling them would put two GLib copies in one process — the loader hands
@@ -38,7 +39,7 @@ DESKTOP_BASE = re.compile(
     r"^lib(?:glib-2\.0|gobject-2\.0|gio-2\.0|gmodule-2\.0|gdk[^/]*|gtk-3|gdk_pixbuf[^/]*|"
     r"atk[^/]*|pango[^/]*|cairo[^/]*|harfbuzz[^/]*|freetype[^/]*|fontconfig|fribidi|"
     r"pixman-1|thai|datrie|graphite2|rsvg[^/]*|xml2|icu[^/]*|croco|brotli[^/]*|"
-    r"selinux|mount|ffi|pcre2[^/]*|expat|snappy|lzma|md\.0|numa|gomp|gcc_s|stdc\+\+|z\.so)\.so(?:\..*)?$")
+    r"selinux|mount|ffi|pcre2[^/]*|expat|snappy|lzma|md|numa|gomp|gcc_s|stdc\+\+|blkid|bsd|z)\.so(?:\..*)?$")
 
 
 def bundle_executables(bundle: Path) -> list[Path]:
