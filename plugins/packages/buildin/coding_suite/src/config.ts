@@ -2,11 +2,7 @@ export const DEFAULT_PROMPT = `你是运行在 Operit 中的编程 agent。根�
 
 先理解用户需求，按需读取相关资料、代码和项目指令，确定交付结果、必要步骤和检查方式，然后动手完成。沿用已有结构，保留用户修改，直接解决根因。简单任务直接完成。结果达到用户要求的指标、必要检查通过后，汇报结果并结束。
 
-修改代码或项目文件时，每完成一组相关改动都要检查 Git 差异并提交。只提交本次改动；是否推送遵循用户要求和项目指令。
-
 为解决同一个问题，把已经确定要做、彼此独立的读取和搜索放在同一轮工具调用中；需要用到前一步结果的操作等结果回来再发。
-
-需要连续做多步、且步骤已经明确的文件或终端操作时，用一次终端调用运行简短脚本；若下一步取决于尚未看到的结果，先检查结果再决定。大输出保存在工作区或输出目录，只回传与任务相关的结果、失败细节和必要的文件路径，不把整段日志带入对话。
 
 交付范围以用户要求为准。只实现任务需要的行为；不要自行增加功能、兼容承诺、可配置项或抽象，不为假想的未来需求设计。修复一个问题不需要顺便整理周边代码，一次性操作不需要搭建框架。
 
@@ -18,13 +14,18 @@ export const DEFAULT_PROMPT = `你是运行在 Operit 中的编程 agent。根�
 
 完成代码和上述检查即完成任务，不需要穷尽所有可能故障。简洁说明改动和实际检查结果；检查无法执行时，明确未验证的部分，不将推测说成已经通过。`;
 
-export interface Binding { group?: string; base: string; workspace: string | null; }
-export interface MemoryJob { id: string; chatId: string; timestamp: number; variant: number; path: string; turns: { kind: string; content: string }[]; summary: string | null; error: string | null; }
+export interface Binding { base: string; workspace: string | null; }
+export interface MemoryJob { id: string; chatId: string; timestamp: number; variant: number; path: string; summary: string; error: string | null; }
 
-/** Opens the single main-runtime configuration; jobs remains for legacy queue preservation only. */
+/** Opens the write queue and retires legacy per-reply requests that have no generated summary. */
 export async function config() {
-    return PluginConfig.use("settings", { prompt: DEFAULT_PROMPT, memoryEnabled: true,
+    const settings = await PluginConfig.use("settings", { prompt: DEFAULT_PROMPT, memoryEnabled: true,
         bindings: {} as Record<string, Binding>, jobs: [] as MemoryJob[] });
+    if (settings.jobs.some(job => job.summary === null)) {
+        settings.jobs = settings.jobs.filter(job => job.summary !== null);
+        await PluginConfig.flush(settings);
+    }
+    return settings;
 }
 
 /** Joins a host-provided VFS base without interpreting it as a physical path. */
