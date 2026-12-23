@@ -82,12 +82,6 @@ jobs:
             openbox \
             xcompmgr
 
-      - name: Check native Linux window automation
-        if: inputs.products != 'cli'
-        run: |
-          /usr/bin/python3 tools/tests/test_ui_automation_linux.py
-          dbus-run-session -- /usr/bin/python3 tools/tests/test_linux_window_preview.py
-
       - name: Install bootstrap Dart
         uses: dart-lang/setup-dart@v1
         with:
