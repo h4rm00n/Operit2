@@ -117,6 +117,24 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
           targets: aarch64-linux-android
 
+      - name: Install pinned NDK and SDK cmake
+        shell: pwsh
+        run: |
+          $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/latest/bin/sdkmanager.bat"
+          if (-not (Test-Path $sdkmanager)) {
+            $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/bin/sdkmanager.bat"
+          }
+          if (-not (Test-Path $sdkmanager)) {
+            $sdkmanager = Join-Path $env:ANDROID_SDK_ROOT "cmdline-tools/latest/bin/sdkmanager.bat"
+          }
+          if (-not (Test-Path $sdkmanager)) { throw "sdkmanager not found under ANDROID_HOME=$env:ANDROID_HOME" }
+          $yes = @("y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y")
+          $yes | & $sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" | Out-Null
+          $cmake = Join-Path $env:ANDROID_HOME "cmake/3.22.1/bin/cmake.exe"
+          if (-not (Test-Path $cmake)) { throw "SDK cmake 3.22.1 was not installed at $cmake" }
+          $ninja = Join-Path $env:ANDROID_HOME "cmake/3.22.1/bin/ninja.exe"
+          if (-not (Test-Path $ninja)) { Write-Warning "SDK cmake package did not provide $ninja" }
+
       - name: Prepare Android bindgen libclang
         shell: pwsh
         run: |
