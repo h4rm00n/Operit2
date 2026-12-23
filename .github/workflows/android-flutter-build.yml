@@ -168,11 +168,19 @@ jobs:
           path: tools/release/work/android-v8
           key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
 
-      - name: Provision TypeScript for plugin prebuild
+      - name: Provision TypeScript and Emscripten for plugin prebuild
         shell: pwsh
         run: |
           npm install --prefix .ci-tools/typescript --no-audit --no-fund "typescript@5.9.3"
           & (Join-Path ".ci-tools" "typescript/node_modules/.bin/tsc.cmd") --version
+          if (-not (Test-Path ".ci-tools/emsdk")) {
+            git clone --quiet --depth 1 --branch 4.0.10 https://github.com/emscripten-core/emsdk.git .ci-tools/emsdk
+          }
+          & python .ci-tools/emsdk/emsdk.py install 4.0.10
+          & python .ci-tools/emsdk/emsdk.py activate 4.0.10
+          if (-not (Test-Path ".ci-tools/emsdk/upstream/emscripten/em++.py")) {
+            throw "Emscripten was not provisioned at .ci-tools/emsdk/upstream/emscripten/em++.py"
+          }
 
       - name: Build and package Android app
         shell: pwsh
