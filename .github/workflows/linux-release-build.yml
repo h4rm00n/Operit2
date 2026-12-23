@@ -64,6 +64,19 @@ jobs:
             libgstreamer1.0-dev \
             libgtk-3-dev \
             libayatana-appindicator3-dev \
+            libatspi2.0-dev \
+            libxcomposite-dev \
+            libxrandr-dev \
+            libxext-dev \
+            libxtst-dev \
+            libavcodec-dev \
+            libavutil-dev \
+            libva-dev \
+            libpipewire-0.3-dev \
+            gstreamer1.0-plugins-base \
+            gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad \
+            gstreamer1.0-pipewire \
             liblzma-dev \
             nlohmann-json3-dev \
             libspa-0.2-dev \
