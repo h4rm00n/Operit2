@@ -317,6 +317,14 @@ impl OpenAIResponsesProvider {
         object.insert("prompt_cache_key".to_string(), json!(promptCacheKey));
     }
 
+    /// Enables automatic cache routing for official and compatible Responses providers.
+    fn should_attach_prompt_cache_key(&self) -> bool {
+        matches!(
+            self.responsesProviderType.as_str(),
+            "OPENAI_RESPONSES" | "OPENAI_RESPONSES_GENERIC" | "OPENAI_CODEX"
+        )
+    }
+
     fn build_prompt_cache_key(
         &self,
         messagesArray: &[Value],
