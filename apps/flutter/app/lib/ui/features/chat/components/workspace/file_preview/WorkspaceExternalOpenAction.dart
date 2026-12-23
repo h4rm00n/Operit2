@@ -9,6 +9,7 @@ import '../../../../../../core/logging/ClientLogger.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../WorkspaceTabModels.dart';
 import '../WorkspaceFileAccess.dart';
+import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 
 /// Formats the stored byte count independently of the decoded preview.
 String workspaceFileSize(int bytes) {
@@ -21,8 +22,6 @@ String workspaceFileSize(int bytes) {
   }
   throw StateError('Invalid file size');
 }
-
-import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 
 /// Shares the download/open lifecycle between file details and preview toolbars.
 class WorkspaceLocalFileAction extends StatelessWidget {

@@ -7,7 +7,7 @@ import 'package:operit2/core/bridge/OperitRuntimeBridge.dart';
 import 'package:operit2/core/host/HostInteractionProfile.dart';
 import 'package:operit2/core/link/CoreLinkProtocol.dart';
 import 'package:operit2/core/logging/ClientLogger.dart';
-import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart';
+import 'package:operit2/core/proxy/generated/CoreProxyModels.g.dart' hide PendingQueueMessageItem;
 import 'package:operit2/data/preferences/UserPreferencesManager.dart';
 import 'package:operit2/ui/features/chat/components/style/input/agent/AgentChatInputSection.dart';
 import 'package:operit2/ui/features/chat/components/style/input/classic/ClassicChatInputSection.dart';

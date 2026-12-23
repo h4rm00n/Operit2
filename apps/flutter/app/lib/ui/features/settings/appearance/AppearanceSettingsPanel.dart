@@ -978,6 +978,8 @@ class _AppearanceThemeEditorState extends State<_AppearanceThemeEditor>
                   min: min,
                   max: max,
                   tickCount: 8,
+                  semanticStep: step,
+                  semanticValueFormatter: format,
                   isActiveValue: (current - defaultValue).abs() > 0.001,
                   onChanged: (next) => preview(snap(next)),
                   onChangeEnd: (next) => unawaited(save(snap(next))),

@@ -424,73 +424,77 @@ class SatinMiniSwitch extends StatelessWidget {
   const SatinMiniSwitch({
     super.key,
     required this.value,
-    required this.label,
     required this.onChanged,
+    this.label,
   });
 
   final bool value;
-  final String label;
   final ValueChanged<bool> onChanged;
+
+  /// Optional accessibility label describing what the switch toggles.
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return Semantics(
-      excludeSemantics: true,
-      label: label,
-      toggled: value,
-      enabled: true,
-      onTap: () => onChanged(!value),
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () => onChanged(!value),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            curve: Curves.easeOutCubic,
-            width: 34,
-            height: 19,
-            padding: const EdgeInsets.all(2.2),
-            decoration: BoxDecoration(
+    final switchControl = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => onChanged(!value),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          width: 34,
+          height: 19,
+          padding: const EdgeInsets.all(2.2),
+          decoration: BoxDecoration(
+            color: value
+                ? scheme.primary
+                : (isDark
+                      ? scheme.surfaceContainerHighest.withValues(alpha: 0.85)
+                      : scheme.outlineVariant.withValues(alpha: 0.55)),
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
               color: value
-                  ? scheme.primary
-                  : (isDark
-                        ? scheme.surfaceContainerHighest.withValues(alpha: 0.85)
-                        : scheme.outlineVariant.withValues(alpha: 0.55)),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                color: value
-                    ? scheme.primary.withValues(alpha: 0.65)
-                    : scheme.onSurface.withValues(alpha: 0.12),
-                width: 0.8,
-              ),
-              boxShadow: value
-                  ? <BoxShadow>[
-                      BoxShadow(
-                        color: scheme.primary.withValues(alpha: 0.25),
-                        blurRadius: 8,
-                      ),
-                    ]
-                  : const <BoxShadow>[],
+                  ? scheme.primary.withValues(alpha: 0.65)
+                  : scheme.onSurface.withValues(alpha: 0.12),
+              width: 0.8,
             ),
-            child: AnimatedAlign(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutBack,
-              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-              child: Container(
-                width: 13.5,
-                height: 13.5,
-                decoration: BoxDecoration(
-                  color: value ? scheme.onPrimary : scheme.surface,
-                  shape: BoxShape.circle,
-                ),
+            boxShadow: value
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: scheme.primary.withValues(alpha: 0.25),
+                      blurRadius: 8,
+                    ),
+                  ]
+                : const <BoxShadow>[],
+          ),
+          child: AnimatedAlign(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutBack,
+            alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+            child: Container(
+              width: 13.5,
+              height: 13.5,
+              decoration: BoxDecoration(
+                color: value ? scheme.onPrimary : scheme.surface,
+                shape: BoxShape.circle,
               ),
             ),
           ),
         ),
-      ),
+    );
+    final labeled = label == null
+        ? switchControl
+        : Semantics(
+            label: label,
+            toggled: value,
+            button: true,
+            child: switchControl,
+          );
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: labeled,
     );
   }
 }
@@ -656,17 +660,9 @@ class _SatinActionTileState extends State<SatinActionTile> {
             color: widget.selected
                 ? satin.primaryBorder
                 : (_hovered
-                      ? satin.secondaryFill.withValues(alpha: 0.88)
-                      : satin.trackFill),
-            borderRadius: BorderRadius.circular(10.5),
-            border: Border.all(
-              color: widget.value
-                  ? satin.primaryBorder
-                  : (_hovered
-                        ? scheme.primary.withValues(alpha: 0.30)
-                        : satin.trackBorder),
-              width: 0.85,
-            ),
+                      ? scheme.primary.withValues(alpha: 0.30)
+                      : satin.trackBorder),
+            width: 0.85,
           ),
         ),
         child: Material(
