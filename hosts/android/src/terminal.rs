@@ -2155,6 +2155,8 @@ fn terminateAndroidPtyProcess(process: &AndroidPtyProcess) -> HostResult<()> {
         AndroidPtyProcess::Local(pid, rootArguments) => {
             #[cfg(target_os = "android")]
             unsafe {
+                let mut status = 0;
+                // A reaped PID can already belong to an unrelated process.
                 let pid = *pid;
                 if pid <= 0 { return Ok(()); }
                 loop {
