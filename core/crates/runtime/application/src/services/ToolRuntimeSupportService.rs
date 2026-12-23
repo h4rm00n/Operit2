@@ -853,12 +853,14 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
         chatId: &'a str,
     ) -> ToolRuntimeSupportFuture<'a, Result<(), String>> {
         Box::pin(async move {
-            let mut holder = self.chatRuntimeHolder.lock().await;
-            holder
-                .getCore(ChatRuntimeSlot::MAIN)
-                .switchChat(chatId.to_string())
-                .await?;
-            holder.observeStats();
+            let pending = {
+                let mut holder = self.chatRuntimeHolder.lock().await;
+                holder
+                    .getCore(ChatRuntimeSlot::MAIN)
+                    .switchChat(chatId.to_string())
+            };
+            pending.await?;
+            self.chatRuntimeHolder.lock().await.observeStats();
             Ok(())
         })
     }
@@ -910,17 +912,14 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                 }
                 return Ok(chatId);
             }
-            let mut holder = self.chatRuntimeHolder.lock().await;
-            let chatId = holder
-                .getCore(ChatRuntimeSlot::MAIN)
-                .createNewChat(setAsCurrentChat, sourceChatId, parentChatId, None, input)
-                .await?;
-            if let Some(binding) = modelBinding {
+            let pending = {
+                let mut holder = self.chatRuntimeHolder.lock().await;
                 holder
                     .getCore(ChatRuntimeSlot::MAIN)
-                    .setChatModelBinding(chatId.clone(), Some(binding))?;
-            }
-            holder.observeStats();
+                    .createNewChat(setAsCurrentChat, sourceChatId, parentChatId, None, input)
+            };
+            let chatId = pending.await?;
+            self.chatRuntimeHolder.lock().await.observeStats();
             Ok(chatId)
         })
     }
@@ -1157,17 +1156,17 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
             // Only this native, successfully awaited dispatch may mark the submit as handled.
             request.turnOptions.chatInputSubmitRequestedHandled = true;
             request.turnOptions.chatInputSubmittedHandled = true;
-            let submission = {
+            let pending = {
                 let mut holder = self.chatRuntimeHolder.lock().await;
                 let core = holder.getCore(slot.clone());
                 let reply = request.replyToMessageTimestamp.map(|timestamp| core.chatHistoryDelegate.chatHistoryManager
                     .loadChatMessageVariant(&context.chatId, timestamp, 0).map_err(|error| error.to_string())).transpose()?;
-                let submission = core.startUserMessage(PromptFunctionType::CHAT, request.participantId,
+                core.startUserMessage(PromptFunctionType::CHAT, request.participantId,
                     Some(context.chatId), request.message, request.proxySenderName, None, None,
-                    request.attachments, reply, request.turnOptions, None).await?;
-                holder.observeStats();
-                submission
+                    request.attachments, reply, request.turnOptions, None)
             };
+            let submission = pending.await?;
+            self.chatRuntimeHolder.lock().await.observeStats();
             submission.wait().await
         })
     }

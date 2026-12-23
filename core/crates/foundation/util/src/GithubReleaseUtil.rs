@@ -1089,7 +1089,7 @@ pub(crate) async fn downloadUpdatePackage<F>(
 where
     F: Fn(FullUpdateProgressEvent) + Send + Sync + 'static,
 {
-    downloadUpdatePackageFromSource(url, out, name, context, control, expectedHash, None, onEvent).await
+    downloadUpdatePackageFromSource(url, out, name, context, control, expectedHash, None, None, onEvent).await
 }
 
 /// Uses only the pinned source when the user explicitly selects a transport.
@@ -1100,6 +1100,7 @@ pub(crate) async fn downloadUpdatePackageFromSource<F>(
     context: &HostManager,
     control: HttpDownloadControl,
     expectedHash: Option<&str>,
+    expectedSize: Option<u64>,
     source: Option<&str>,
     onEvent: F,
 ) -> Result<(), String>
@@ -1114,6 +1115,7 @@ where
         control,
         false,
         expectedHash,
+        expectedSize,
         source,
         onEvent,
     )
@@ -1129,6 +1131,7 @@ pub(crate) async fn downloadOptionalUpdatePackage<F>(
     context: &HostManager,
     control: HttpDownloadControl,
     expectedHash: Option<&str>,
+    expectedSize: Option<u64>,
     source: Option<&str>,
     onEvent: F,
 ) -> Result<bool, String>
@@ -1143,6 +1146,7 @@ where
         control,
         true,
         expectedHash,
+        expectedSize,
         source,
         onEvent,
     )
@@ -1158,6 +1162,7 @@ async fn downloadPackageResource<F>(
     control: HttpDownloadControl,
     optional: bool,
     expectedHash: Option<&str>,
+    expectedSize: Option<u64>,
     source: Option<&str>,
     onEvent: F,
 ) -> Result<bool, String>
@@ -1175,7 +1180,7 @@ where
         Some(source) => vec![crate::UpdateSources::selectedUrl(url, name, source)?],
         None => {
             selecting();
-            crate::UpdateSources::ranked(url, name, context, control.clone(), optional).await?
+            crate::UpdateSources::ranked(url, name, context, control.clone(), optional, expectedSize).await?
         }
     };
     let mut lastError = None;
@@ -1195,6 +1200,7 @@ where
             control.clone(),
             optional,
             expectedHash,
+            expectedSize,
             move |event| progress(event),
         )
         .await
@@ -1233,6 +1239,7 @@ async fn downloadPackageFromSource<F>(
     control: HttpDownloadControl,
     optional: bool,
     expectedHash: Option<&str>,
+    expectedSize: Option<u64>,
     onEvent: F,
 ) -> Result<bool, String>
 where
@@ -1266,22 +1273,13 @@ where
         .monotonicTimeMillis()
         .map_err(|error| error.to_string())?;
     let active = control.clone();
+    let asset = crate::UpdateSources::AssetRequest::Full(expectedSize);
     let consume = move |event| {
         ensureDownloadActive(&active)?;
         let mut state = sink.lock().map_err(|error| error.to_string())?;
         match event {
             UpdateHttpEvent::Head(head) => {
-                state.total = head
-                    .headers
-                    .iter()
-                    .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
-                    .ok_or("Update response has no Content-Length")?
-                    .1
-                    .parse::<u64>()
-                    .map_err(|error| error.to_string())?;
-                if state.total == 0 {
-                    return Err("Update package Content-Length must be positive".into());
-                }
+                state.total = asset.length(&head)?;
             }
             UpdateHttpEvent::Bytes(bytes) => {
                 let next = state
@@ -1318,12 +1316,7 @@ where
         }
         Ok(())
     };
-    let mut request = updateHttpRequest(url, "GET");
-    request.connectTimeoutSeconds = 8;
-    request.readTimeoutSeconds = 15;
-    request
-        .headers
-        .push(("Accept-Encoding".into(), "identity".into()));
+    let request = asset.get(url);
     let present = if optional {
         crate::UpdateHttp::requestOptional(http, request, control.clone(), consume).await?
     } else {

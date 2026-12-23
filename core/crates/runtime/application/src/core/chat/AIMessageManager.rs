@@ -567,7 +567,7 @@ impl AIMessageManager {
         chatId: String,
         configuration: &ChatConfigurationResult,
         options: SummaryConversationOptions,
-        progress: Option<operit_providers::chat::enhance::ConversationService::SummaryProgressCallback>,
+        progress: Option<SharedAiResponseStream>,
         trigger: Option<operit_providers::chat::enhance::ConversationService::SummaryTriggerContext>,
         onNonFatalError: Arc<dyn Fn(String) + Send + Sync>,
     ) -> Result<Option<ChatMessage>, operit_providers::chat::llmprovider::AIService::AiServiceError>
@@ -604,24 +604,10 @@ impl AIMessageManager {
         // The model receives the ordinary structured history, including the previous checkpoint.
         // Cleaning and condensing belong only to the display review appended after generation.
         let mut checkpoint = ChatMessage::new("summary".into());
-        ChatEnvironment::checkpoint(&messages, configuration, &mut checkpoint).map_err(AiServiceError::RequestFailed)?;
-        let mut conversationToSummarize = Self::getMemoryFromMessages(messages, configuration)?;
-        let detailed = options.compressionMode ==
-            operit_providers::chat::enhance::ConversationService::SummaryCompressionMode::Detailed;
-        let mut retained = Vec::new();
-        if detailed {
-            // Project participant visibility before selecting candidates. Never let model
-            // output replace a retained passage or become the checkpoint itself.
-            let (blocks, candidates) = detailed_blocks(&conversationToSummarize);
-            if candidates.is_empty() {
-                return Ok(None);
-            }
-            retained = blocks;
-            conversationToSummarize.push(PromptTurn::new(PromptTurnKind::USER,
-                format!("可清理候选表（编号、类型、开头片段）：\n{}", candidates.join("\n"))));
-        }
+        ChatEnvironment::checkpoint(&messages, &mut checkpoint).map_err(AiServiceError::RequestFailed)?;
+        let conversationToSummarize = Self::getMemoryFromMessages(messages, configuration)?;
         let mut conversationReviewEntries = Vec::<(String, String)>::new();
-        for message in messagesToSummarize.iter().take(if detailed { 0 } else { messagesToSummarize.len() }) {
+        for message in &messagesToSummarize {
             let cleanedContent = cleanSummarySourceMessage(message);
             if !cleanedContent.trim().is_empty() {
                 let displayContent = if message.sender == "ai" {
@@ -640,24 +626,7 @@ impl AIMessageManager {
             return Ok(None);
         }
 
-        let mut summaryWithQuotes = if detailed {
-            let raw = summary.trim();
-            let raw = raw.strip_prefix("```json").or_else(|| raw.strip_prefix("```"))
-                .and_then(|s| s.strip_suffix("```")).unwrap_or(raw);
-            let Ok(ids) = serde_json::from_str::<Vec<usize>>(raw.trim()) else {
-                return Ok(None);
-            };
-            let remove = ids.into_iter().collect::<std::collections::HashSet<_>>();
-            if remove.is_empty() || remove.iter().any(|&i| !matches!(retained.get(i), Some((true, _)))) {
-                return Ok(None);
-            }
-            retained.into_iter().enumerate()
-                .filter_map(|(i, (_, text))| (!remove.contains(&i)).then_some(text))
-                .collect::<Vec<_>>().join("\n")
-        } else {
-            summary.trim().to_string()
-        };
-        if summaryWithQuotes.trim().is_empty() { return Ok(None); }
+        let mut summaryWithQuotes = summary.trim().to_string();
         // Keep the review in the same language as the summary prompt.
         appendConversationReview(&mut summaryWithQuotes, &conversationReviewEntries, false);
 
@@ -1185,62 +1154,6 @@ fn strip_xml_tags(input: &str) -> String {
 }
 
 
-/// Restrict removal to successful read-only outputs and repeated assistant text.
-/// Keep the original user text, responses, tool arguments, failures and prior checkpoint.
-fn detailed_blocks(history: &[PromptTurn]) -> (Vec<(bool, String)>, Vec<String>) {
-    let mut blocks = Vec::new();
-    let mut candidates = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for turn in history {
-        if !turn.content.trim().is_empty() {
-            let text = if turn.kind == PromptTurnKind::SUMMARY {
-                turn.content.clone()
-            } else {
-                format!("[{}] {}", turn.role(), turn.content)
-            };
-            blocks.push((false, text));
-        }
-        for part in &turn.parts {
-            let name = part.toolName.as_deref().unwrap_or("tool");
-            let mut eligible = false;
-            let text = match part.kind {
-                MessagePartKind::Thinking => continue,
-                MessagePartKind::Markdown | MessagePartKind::Status => {
-                    let label = if part.kind == MessagePartKind::Status { "status" } else { turn.role() };
-                    if turn.kind == PromptTurnKind::ASSISTANT && !part.incomplete
-                        && !part.content.trim().is_empty() && part.attributes.is_empty()
-                        && !seen.insert((label, part.content.as_str())) {
-                        eligible = true;
-                        let preview = part.content.chars().take(96).collect::<String>();
-                        candidates.push(format!("{} repeated-{label} {preview:?}", blocks.len()));
-                    }
-                    format!("[{label}] {}", part.content)
-                }
-                MessagePartKind::ToolCall => {
-                    let args = part.toolParameters().ok()
-                        .and_then(|params| serde_json::to_string(&params).ok())
-                        .unwrap_or_else(|| part.content.clone());
-                    format!("[call {name}] {args}")
-                }
-                MessagePartKind::ToolResult => {
-                    let body = part.attributes.get("model_content").unwrap_or(&part.content);
-                    let status = part.attributes.get("status").map(String::as_str).unwrap_or("");
-                    eligible = !part.incomplete && status == "success" && !body.is_empty()
-                        && matches!(name, "read_file" | "read_file_full" | "read_file_part" |
-                            "list_files" | "find_files" | "grep_code" | "grep_context");
-                    if eligible {
-                        let preview = body.chars().take(96).collect::<String>();
-                        candidates.push(format!("{} {name} {preview:?}", blocks.len()));
-                    }
-                    format!("[result {name} {status}] {body}")
-                }
-            };
-            blocks.push((eligible, text));
-        }
-    }
-    (blocks, candidates)
-}
-
 #[allow(non_snake_case)]
 fn appendConversationReview(summary: &mut String, entries: &[(String, String)], useEnglish: bool) {
     if entries.is_empty() {
@@ -1632,6 +1545,44 @@ mod tests {
         assert_eq!(first[0].content, original);
         assert_eq!(first[2], delta);
         assert_eq!(first[3].content, "[From user]\nnext");
+        assert_eq!(ChatEnvironment::switchInstruction(&switched[1]).unwrap(), delta.content);
+        let mut edited = switched[1].clone();
+        assert!(ChatEnvironment::editSwitch(&mut edited, r#"{"from":" ","to":"B","instruction":"bad"}"#).is_err());
+        assert_eq!(edited, switched[1]);
+        ChatEnvironment::editSwitch(&mut edited, r#"{"from":"PC → A","to":"Phone","instruction":"custom handoff"}"#).unwrap();
+        phone.chatHistoryManager.updateMessage("chat".into(), edited).unwrap();
+        let saved = phone.getRuntimeChatHistory("chat".into());
+        assert_eq!(saved[1].displayText(), "PC → A → Phone");
+        assert_eq!(saved[1].pluginExtensions, switched[1].pluginExtensions);
+        assert_eq!(ChatEnvironment::switchInstruction(&saved[1]).unwrap(), "custom handoff");
+        assert!(submit(&phone, &saved, "Android").prepare(&mut target.to_owned()).unwrap().is_none());
+        let replay = AIMessageManager::getMemoryFromMessages(saved, &configuration).unwrap();
+        assert_eq!(replay[0], first[0]);
+        assert_eq!(replay[2], PromptTurn::new(PromptTurnKind::SWITCH, "custom handoff"));
+        let mut cached = phone.getRuntimeChatHistory("chat".into())[1].clone();
+        ChatEnvironment::editSwitch(&mut cached, r#"{"sourcePrompt":"old desktop","targetPrompt":"new phone"}"#).unwrap();
+        phone.chatHistoryManager.updateMessage("chat".into(), cached).unwrap();
+        let saved = phone.getRuntimeChatHistory("chat".into());
+        let replay = AIMessageManager::getMemoryFromMessages(saved.clone(), &configuration).unwrap();
+        assert_eq!(replay[0].content, "old desktop");
+        assert_eq!(replay[2].content, "custom handoff");
+        assert_eq!(saved[1].pluginExtensions["host.chat.environment"]["prompt"], "new phone");
+        let mut automatic = switched[1].clone();
+        let rename = serde_json::json!({"from":"PC","to":"Phone","instruction":delta.content});
+        ChatEnvironment::editSwitch(&mut automatic, &rename.to_string()).unwrap();
+        ChatEnvironment::editSwitch(&mut automatic, r#"{"sourcePrompt":"old desktop","targetPrompt":"new phone"}"#).unwrap();
+        assert!(ChatEnvironment::switchInstruction(&automatic).unwrap().ends_with("new phone"));
+        ChatEnvironment::editSwitch(&mut automatic, r#"{"from":"PC","to":"Phone","instruction":""}"#).unwrap();
+        let mut blankHistory = switched.clone();
+        blankHistory[1] = automatic;
+        let blankTurns = AIMessageManager::getMemoryFromMessages(blankHistory, &configuration).unwrap();
+        assert!(blankTurns.iter().all(|turn| !matches!(turn.kind, PromptTurnKind::SYSTEM | PromptTurnKind::SWITCH)));
+        assert!(blankTurns.iter().any(|turn| turn.content == "[From user]\nnext"));
+        phone.chatHistoryManager.deleteMessage("chat".into(), switched[1].timestamp).unwrap();
+        let deleted = phone.getRuntimeChatHistory("chat".into());
+        assert_eq!(deleted.len(), 2);
+        assert!(AIMessageManager::getMemoryFromMessages(deleted, &configuration).unwrap()
+            .iter().all(|turn| turn.kind != PromptTurnKind::SWITCH));
         let base = AIMessageManager::getMemoryFromMessages(switched.iter()
             .filter(|message| message.sender != "switch").cloned().collect(), &configuration).unwrap();
         let digest = operit_providers::chat::enhance::ConversationContext::sourceFingerprint(&base);
@@ -1657,11 +1608,51 @@ mod tests {
         assert_eq!(replayed.last(), Some(&returned));
         messages.push(ChatMessage::new("ai".into()));
         let mut summary = ChatMessage::new_with_markdown("summary".into(), "checkpoint".into());
-        ChatEnvironment::checkpoint(&messages, &configuration, &mut summary).unwrap();
+        ChatEnvironment::checkpoint(&messages, &mut summary).unwrap();
         messages.push(summary);
         let compacted = AIMessageManager::getMemoryFromMessages(messages.clone(), &configuration).unwrap();
         assert_eq!(compacted, [PromptTurn::new(PromptTurnKind::SUMMARY, "checkpoint")]);
         assert!(submit(&desktop, &messages, "Windows").prepare(&mut original.to_owned()).unwrap().is_none());
+
+        // A different configuration still records the device change, but must not inherit its prompt.
+        let checkpoint = messages.last().unwrap().clone();
+        phone.chatHistoryManager.addMessage("chat".into(), checkpoint).unwrap();
+        let source = phone.getRuntimeChatHistory("chat".into());
+        let mut changed = configuration.clone();
+        changed.extensionOwner = "other-configuration-owner".into();
+        changed.profile.modelBinding.modelId = "another-model".into();
+        let resumed = ChatEnvironment::Submission::new(&phone, "chat", &source, &changed, "Android".into()).unwrap();
+        let flow = phone.chatMessageFlowForChat("chat".into());
+        let mut system = "current configuration prompt".to_string();
+        assert!(resumed.prepare(&mut system).unwrap().is_none());
+        assert_eq!(system, "current configuration prompt");
+        let marker = resumed.committedSwitch().unwrap();
+        assert!(flow.value().iter().any(|message| message == marker.as_ref()));
+        assert_eq!(marker.sender, "switch");
+        assert_eq!(marker.parts.iter().map(|part| part.partId.as_str()).collect::<Vec<_>>(), ["from", "direction", "to"]);
+        assert_eq!(ChatEnvironment::switchInstruction(&marker).unwrap(), "");
+        let history = phone.getRuntimeChatHistory("chat".into());
+        assert_eq!(history.iter().filter(|message| message.sender == "switch").count(), 1);
+        let projected = AIMessageManager::getMemoryFromMessages(history.clone(), &changed).unwrap();
+        assert!(projected.iter().all(|turn| !matches!(turn.kind, PromptTurnKind::SYSTEM | PromptTurnKind::SWITCH)));
+        assert!(ChatEnvironment::Submission::new(&phone, "chat", &history, &changed, "Android".into()).unwrap()
+            .prepare(&mut system).unwrap().is_none());
+
+        // Empty edits disable an earlier pinned prefix as well, without hiding the marker.
+        let mut turns = first.clone();
+        ChatEnvironment::project(&marker, &changed, &mut turns).unwrap();
+        assert!(turns.iter().all(|turn| turn.kind != PromptTurnKind::SYSTEM));
+        assert!(turns.iter().all(|turn| turn.kind != PromptTurnKind::SWITCH || !turn.content.is_empty()));
+        let mut edited = marker.as_ref().clone();
+        ChatEnvironment::editSwitch(&mut edited, r#"{"from":"PC","to":"Phone","instruction":"explicit instruction"}"#).unwrap();
+        let mut turns = Vec::new();
+        ChatEnvironment::project(&edited, &changed, &mut turns).unwrap();
+        assert_eq!(turns, [PromptTurn::new(PromptTurnKind::SWITCH, "explicit instruction")]);
+        let mut completedHistory = history;
+        completedHistory.push(ChatMessage::new_with_markdown("ai".into(), "resumed reply".into()));
+        let mut summary = ChatMessage::new("summary".into());
+        ChatEnvironment::checkpoint(&completedHistory, &mut summary).unwrap();
+        assert_eq!(summary.pluginExtensions["host.chat.environment"], marker.pluginExtensions["host.chat.environment"]);
     }
 
     /// Refuses to bind an in-flight request to a background checkpoint or edited source.

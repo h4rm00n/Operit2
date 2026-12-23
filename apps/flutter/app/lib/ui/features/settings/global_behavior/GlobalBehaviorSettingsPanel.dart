@@ -10,6 +10,7 @@ import '../../../../data/preferences/VoiceInputPreferences.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../components/SettingsSatinControls.dart';
 import 'AppLanguageControl.dart';
+import 'SummaryPromptControl.dart';
 
 import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 
@@ -160,6 +161,13 @@ class GlobalBehaviorSettingsPanel extends StatelessWidget {
             ] else ...<Widget>[languageCard, chatLayoutCard],
             screenCard,
             chatInputCard,
+            const SizedBox(height: 10),
+            SatinSectionCard(
+              icon: Icons.summarize_outlined,
+              title: l10n.settingsSummarySection,
+              margin: EdgeInsets.zero,
+              children: const [SummaryPromptControl()],
+            ),
           ],
         );
       },

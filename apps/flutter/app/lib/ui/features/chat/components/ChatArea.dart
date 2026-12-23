@@ -4,6 +4,7 @@ import 'package:operit2/l10n/AppLocalization.dart';
 
 import 'dart:async';
 import 'dart:collection';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:collection/collection.dart';
@@ -28,6 +29,7 @@ import 'MessageContextMenu.dart';
 import 'MessageCopyPreview.dart';
 import 'ChatScrollNavigator.dart';
 import 'NewChatIntro.dart';
+import 'SwitchMessageDetails.dart';
 import 'style/ThemedChatMessage.dart';
 import '../../../common/contributions/EmbeddedPluginSurfaceCatalog.dart';
 import 'ChatMessageSlotHost.dart';
@@ -1413,6 +1415,10 @@ class _ChatAreaState extends State<ChatArea>
       return cached.widget;
     }
 
+    final currentChatId = widget.currentChatId;
+    final isSummaryPreview =
+        message.sender == 'summary' && message.contentStream != null;
+
     /// Builds a visual copy while actions retain the original canonical message.
     Widget renderMessage(ChatUiMessage displayMessage) =>
         buildThemedChatMessage(
@@ -1424,9 +1430,11 @@ class _ChatAreaState extends State<ChatArea>
           splitMarkdownContent: widget.splitMarkdownContent,
           onDeleteMessage: widget.onDeleteMessage,
           onEditSummary: widget.onSelectMessageToEdit,
+          switchDetails: message.sender == 'switch' && currentChatId != null
+              ? _switchDetails(currentChatId, message)
+              : null,
           enableDialogs: !selectionMode,
         );
-    final currentChatId = widget.currentChatId;
     final chatMessage = !chatMessageProjectionEnabled || currentChatId == null
         ? renderMessage(message)
         : TransformedChatMessage(
@@ -1449,7 +1457,7 @@ class _ChatAreaState extends State<ChatArea>
             clients: widget.clients,
             child: chatMessage,
           ),
-          if (!selectionMode)
+          if (!selectionMode && !isSummaryPreview)
             if (widget.currentChatId case final chatId?)
               ChatMessageSlotHost(
                 catalog: _messageContributions,
@@ -1473,7 +1481,9 @@ class _ChatAreaState extends State<ChatArea>
     final row = selectionMode
         ? GestureDetector(
             behavior: HitTestBehavior.translucent,
-            onTap: () => widget.onToggleMessageSelection(message.timestamp),
+            onTap: isSummaryPreview
+                ? null
+                : () => widget.onToggleMessageSelection(message.timestamp),
             child: messageContent,
           )
         : currentChatId == null
@@ -1547,9 +1557,32 @@ class _ChatAreaState extends State<ChatArea>
     return liveRow;
   }
 
+  /// Keeps inline edits bound to the original chat and canonical message.
   /// Names a live row across chat switches without sharing element identity.
   String _liveMessageRowIdentity(String chatId, int timestamp, int variant) =>
       '$chatId::$timestamp::$variant';
+
+  Widget _switchDetails(String chatId, ChatUiMessage message) {
+    final chat = widget.clients.chatRuntimeHolderMain;
+    final timestamp = message.timestamp;
+    final extensions = message.pluginExtensions;
+    return SwitchMessageDetails(
+      sourcePrompt:
+          (extensions['host.chat.switch'] as Map?)?['prompt'] as String?,
+      targetPrompt:
+          (extensions['host.chat.environment'] as Map?)?['prompt'] as String?,
+      from: message.parts.singleWhere((part) => part.partId == 'from').content,
+      to: message.parts.singleWhere((part) => part.partId == 'to').content,
+      load: () => chat.chatSwitchInstruction(message: message),
+      save: (edit) => chat.updateMessage(
+        chatId: chatId,
+        messageTimestamp: timestamp,
+        editedContent: jsonEncode(edit),
+      ),
+      delete: () =>
+          chat.deleteMessage(chatId: chatId, messageTimestamp: timestamp),
+    );
+  }
 
   /// Builds an element identity that cannot be shared by different chats.
   String _messageWidgetKey(ChatUiMessage message) {

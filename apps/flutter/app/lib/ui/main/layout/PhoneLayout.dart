@@ -289,6 +289,7 @@ class _PhoneLayoutState extends State<PhoneLayout>
                 appearance: appearance,
                 histories: drawerState.histories,
                 activeStreamingChatIds: drawerState.activeStreamingChatIds,
+                attention: drawerState.attention,
                 currentChatId: drawerState.currentChatId,
                 errorMessage: drawerState.errorMessage,
                 loading: drawerState.loading,

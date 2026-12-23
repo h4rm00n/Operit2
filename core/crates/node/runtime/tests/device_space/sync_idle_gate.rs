@@ -119,10 +119,12 @@ impl operit_link::CoreLinkSharedClient for GateTestApplicationClient {
                                 &clock, &operation.originDeviceId, operation.sequence,
                             )
                         })
-                        .take(limit)
                         .collect();
+                    let covered = args["clock"]["handoff"] == true && operations.len() <= limit;
+                    let remaining = (args["clock"]["includeProgress"] == true).then_some(operations.len());
+                    let page = operations.into_iter().take(limit).collect::<Vec<_>>();
                     operit_link::toCoreValue(
-                        serde_json::json!({"operations":operations, "errors":self.gateErrors(), "failedDomains":if self.gateErrors().is_empty() { vec![] } else { vec!["plugin_storage"] }}),
+                        serde_json::json!({"operations":page, "remaining":remaining, "inventoryCovered":covered, "errors":self.gateErrors(), "failedDomains":if self.gateErrors().is_empty() { vec![] } else { vec!["plugin_storage"] }}),
                     )
                     .map_err(|error| error.to_string())
                 }
@@ -1003,4 +1005,190 @@ async fn different_software_versions_still_synchronize_with_one_protocol_version
     idleObserver(&routers[1]).synchronizeOnce().await.unwrap();
     assert!(synchronizedMethodCount(&peers[1], "protocol") > 0);
     assert_eq!(routers[1].networkControlStore.currentState().unwrap().policies.get("release-independent"), Some(&"synced".to_owned()));
+}
+
+/// A full page advances the exchange cursor, but only the final real clocks close the gate.
+#[tokio::test]
+async fn paged_exchange_reuses_receipts_and_verifies_the_final_boundary() {
+    let _guard = routeTestGlobalLock().lock().await;
+    installTestRuntimeScheduler();
+    let (routers, access, peers, _) = gateMesh("sync-page-cursor");
+    let worker = idleObserver(&routers[1]);
+    worker.synchronizeOnce().await.unwrap();
+    let calls = |method| synchronizedMethodCount(&peers[1], method);
+    let clocks = calls("syncClock");
+    let pages = calls("syncOperationsSince");
+    // Publish after the authority projection so these records exercise business paging.
+    let (arrived, resume) = peers[1].pauseResponse("syncClock");
+    let (result, ()) = tokio::join!(worker.synchronizeReachablePeer(routers[0].localNodeId(), 1), async {
+        arrived.await.unwrap();
+        for i in 0..5 {
+            access[0].updateDeviceSpacePolicy(format!("cursor-{i}"), "written".into()).unwrap();
+        }
+        resume.send(()).unwrap();
+    });
+    result.unwrap();
+    assert!(calls("syncOperationsSince") - pages >= 5);
+    assert_eq!(calls("syncClock") - clocks, 2);
+    let ids = |index: usize| routers[index].networkControlStore.currentSpaceOperations().unwrap()
+        .into_iter().map(|op| op.opId).collect::<BTreeSet<_>>();
+    assert_eq!(ids(0), ids(1));
+    let settled = fullPassMarkers(&peers[1]);
+    worker.synchronizeOnce().await.unwrap();
+    assert_eq!(fullPassMarkers(&peers[1]), settled);
+}
+
+/// A write after export belongs to the next pass, not the waiting route change.
+#[tokio::test]
+async fn handoff_releases_after_apply_and_leaves_verification_to_background() {
+    let _guard = routeTestGlobalLock().lock().await;
+    installTestRuntimeScheduler();
+    let (routers, access, peers, _) = gateMesh("handoff-boundary");
+    let worker = idleObserver(&routers[1]);
+    let peer = routers[0].localNodeId();
+    let calls = |method| synchronizedMethodCount(&peers[1], method);
+    let (clock, resume_clock) = peers[1].pauseResponse("syncClock");
+    let (result, ()) = tokio::join!(worker.synchronizeForHandoff(&peer), async {
+        clock.await.unwrap();
+        access[0].updateDeviceSpacePolicy("required".into(), "v1".into()).unwrap();
+        let (applied, resume_apply) = peers[1].pauseResponse("syncApplyOperations");
+        resume_clock.send(()).unwrap();
+        applied.await.unwrap();
+        access[0].updateDeviceSpacePolicy("later".into(), "v2".into()).unwrap();
+        resume_apply.send(()).unwrap();
+    });
+    result.unwrap();
+    let policies = || routers[1].networkControlStore.currentState().unwrap().policies;
+    assert_eq!(policies()["required"], "v1");
+    assert!(!policies().contains_key("later"));
+    assert_eq!(calls("syncClock"), 1);
+    assert_eq!(calls("syncConsistency"), 0);
+    worker.synchronizeOnce().await.unwrap();
+    assert_eq!(policies()["later"], "v2");
+    assert!(calls("syncConsistency") > 0);
+}
+
+/// A forwarded handoff must deliver every page and cannot acknowledge an application failure.
+#[tokio::test]
+async fn handoff_requires_complete_pages_and_successful_application() {
+    let _guard = routeTestGlobalLock().lock().await;
+    installTestRuntimeScheduler();
+    let (routers, access, peers, failure) = gateMesh("handoff-pages");
+    let worker = idleObserver(&routers[1]);
+    let peer = routers[0].localNodeId();
+    let (clock, resume) = peers[1].pauseResponse("syncClock");
+    let (result, ()) = tokio::join!(worker.synchronizeRequestedPeer(peer.clone(), 1, true), async {
+        clock.await.unwrap();
+        for key in ["first", "second", "third"] {
+            access[0].updateDeviceSpacePolicy(key.into(), "written".into()).unwrap();
+        }
+        resume.send(()).unwrap();
+    });
+    result.unwrap();
+    assert!(synchronizedMethodCount(&peers[1], "syncOperationsSince") >= 3);
+    assert_eq!(synchronizedMethodCount(&peers[1], "syncConsistency"), 0);
+    let policies = routers[1].networkControlStore.currentState().unwrap().policies;
+    for key in ["first", "second", "third"] {
+        assert_eq!(policies[key], "written");
+    }
+
+    let (exported, resume) = peers[1].pauseResponse("syncOperationsSince");
+    let (result, ()) = tokio::join!(worker.synchronizeForHandoff(&peer), async {
+        exported.await.unwrap();
+        failure.store(true, std::sync::atomic::Ordering::SeqCst);
+        resume.send(()).unwrap();
+    });
+    assert!(result.unwrap_err().contains("plugin database is unavailable"));
+}
+
+/// A full last page ends a confirmed background inventory even while each apply races another write.
+#[tokio::test]
+async fn background_inventory_yields_without_sealing_an_unverified_idle_boundary() {
+    let _guard = routeTestGlobalLock().lock().await;
+    installTestRuntimeScheduler();
+    let (routers, access, peers, _) = gateMesh("background-inventory");
+    let worker = idleObserver(&routers[1]);
+    let peer = routers[0].localNodeId();
+    worker.synchronizeOnce().await.unwrap();
+    let baseline = serde_json::to_value(worker.synchronizeRequestedPeer(peer.clone(), 1, false).await.unwrap()).unwrap();
+    let calls = |method| synchronizedMethodCount(&peers[1], method);
+    let before = (calls("syncClock"), calls("syncOperationsSince"), calls("syncConsistency"));
+    access[0].updateDeviceSpacePolicy("wake".into(), "written".into()).unwrap();
+    let (clock, resume_clock) = peers[1].pauseResponse("syncClock");
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(worker.synchronizeRequestedPeer(peer.clone(), 1, false), async {
+            clock.await.unwrap();
+            for index in 0..3 {
+                access[0].updateDeviceSpacePolicy(format!("inventory-{index}"), "written".into()).unwrap();
+            }
+            let (mut applied, mut resume_apply) = peers[1].pauseResponse("syncApplyOperations");
+            resume_clock.send(()).unwrap();
+            for index in 0..3 {
+                applied.await.unwrap();
+                access[0].updateDeviceSpacePolicy(format!("deferred-{index}"), "later".into()).unwrap();
+                if index == 2 {
+                    resume_apply.send(()).unwrap();
+                    break;
+                }
+                let next = peers[1].pauseResponse("syncApplyOperations");
+                resume_apply.send(()).unwrap();
+                (applied, resume_apply) = next;
+            }
+        })
+    }).await.expect("background sync must release the peer turn");
+    let status = serde_json::to_value(result.unwrap()).unwrap();
+    assert_eq!(calls("syncClock") - before.0, 2, "one durable boundary check after the last page");
+    assert_eq!(calls("syncOperationsSince") - before.1, 4, "three pages and one final export probe");
+    assert_eq!(calls("syncConsistency") - before.2, 0, "new writes must not be treated as drift");
+    assert_eq!(status["pending"], true);
+    assert_eq!(status["local"], baseline["local"], "no empty export verified a new local baseline");
+    assert_eq!(status["remote"], baseline["remote"], "no empty export verified a new remote baseline");
+    let policies = routers[1].networkControlStore.currentState().unwrap().policies;
+    for index in 0..3 {
+        assert_eq!(policies[&format!("inventory-{index}")], "written");
+        assert!(!policies.contains_key(&format!("deferred-{index}")));
+    }
+    worker.synchronizeOnce().await.unwrap();
+    let policies = routers[1].networkControlStore.currentState().unwrap().policies;
+    for index in 0..3 { assert_eq!(policies[&format!("deferred-{index}")], "later"); }
+    assert!(calls("syncConsistency") > before.2);
+    let settled = fullPassMarkers(&peers[1]);
+    worker.synchronizeOnce().await.unwrap();
+    assert_eq!(fullPassMarkers(&peers[1]), settled);
+}
+
+/// The requesting endpoint must retain the coordinator's pending work and continue on its next cycle.
+#[tokio::test]
+async fn forwarded_background_inventory_continues_before_returning_to_idle() {
+    let _guard = routeTestGlobalLock().lock().await;
+    installTestRuntimeScheduler();
+    let (routers, access, peers, _) = gateMesh("background-forwarded");
+    let workers = routers.iter().map(idleObserver).collect::<Vec<_>>();
+    for worker in &workers { worker.synchronizeOnce().await.unwrap(); }
+    let calls = |method| synchronizedMethodCount(&peers[1], method);
+    let before = (calls("syncClock"), calls("syncConsistency"));
+    access[0].updateDeviceSpacePolicy("wake".into(), "written".into()).unwrap();
+    let (clock, resume_clock) = peers[1].pauseResponse("syncClock");
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(15), async {
+        tokio::join!(workers[0].synchronizeOnce(), async {
+            clock.await.unwrap();
+            access[0].updateDeviceSpacePolicy("inventory".into(), "written".into()).unwrap();
+            let (applied, resume_apply) = peers[1].pauseResponse("syncApplyOperations");
+            resume_clock.send(()).unwrap();
+            applied.await.unwrap();
+            access[0].updateDeviceSpacePolicy("deferred".into(), "later".into()).unwrap();
+            resume_apply.send(()).unwrap();
+        })
+    }).await.expect("a forwarded background sync must return after its inventory");
+    result.unwrap();
+    assert_eq!(calls("syncClock") - before.0, 2);
+    assert_eq!(calls("syncConsistency") - before.1, 0);
+    assert_eq!(routers[1].networkControlStore.currentState().unwrap().policies["inventory"], "written");
+    assert!(!routers[1].networkControlStore.currentState().unwrap().policies.contains_key("deferred"));
+    workers[0].synchronizeOnce().await.unwrap();
+    assert_eq!(routers[1].networkControlStore.currentState().unwrap().policies["deferred"], "later");
+    assert!(calls("syncConsistency") > before.1);
+    let settled = fullPassMarkers(&peers[1]);
+    for worker in &workers { worker.synchronizeOnce().await.unwrap(); }
+    assert_eq!(fullPassMarkers(&peers[1]), settled);
 }

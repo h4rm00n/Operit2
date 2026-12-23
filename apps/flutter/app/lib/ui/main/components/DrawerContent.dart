@@ -13,7 +13,7 @@ import '../../../core/proxy/generated/CoreProxyClients.g.dart';
 import '../../../core/proxy/generated/CoreProxyModels.g.dart' as core_proxy;
 import 'package:operit2/l10n/AppLocalization.dart';
 import '../../common/contributions/ChatSidebarTabHost.dart';
-import '../../features/chat/components/part/ChatActivityDisclosure.dart';
+import '../../features/chat/viewmodel/ChatReplyReceipts.dart';
 import '../../features/chat/viewmodel/ChatSelectionTransition.dart';
 import '../../features/chat/viewmodel/ChatMessageLookupRequests.dart';
 import '../../features/chat/components/NewChatIntro.dart';
@@ -28,6 +28,7 @@ import '../../theme/OperitTheme.dart';
 import '../../window/DetachedChatWindowLauncher.dart';
 import '../../window/OperitWindowPlatform.dart';
 import 'CollapsedDrawerContent.dart';
+import 'DrawerConversationState.dart';
 import 'ChatHistoryTree.dart';
 import '../../common/components/M3LoadingIndicator.dart';
 import 'DrawerContentDialogs.dart';
@@ -51,6 +52,7 @@ class DrawerContent extends StatefulWidget {
     required this.appearance,
     required this.histories,
     required this.activeStreamingChatIds,
+    this.attention = const {},
     required this.currentChatId,
     required this.errorMessage,
     required this.loading,
@@ -68,6 +70,7 @@ class DrawerContent extends StatefulWidget {
   final NavigationDrawerAppearance appearance;
   final List<core_proxy.ChatHistoryListItem> histories;
   final Set<String> activeStreamingChatIds;
+  final Map<String, DrawerAttention> attention;
   final String? currentChatId;
   final String? errorMessage;
   final bool loading;
@@ -87,25 +90,29 @@ class DrawerContent extends StatefulWidget {
 
 class _DrawerContentState extends State<DrawerContent> {
   static const int _previewLimit = 4;
+  static const int _previewStep = 10;
   static final Set<String> _rememberedCollapsedWorkspaces = <String>{};
   final ScrollController _historyScrollController = ScrollController();
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _collapsedWorkspaces = Set<String>.of(
     _rememberedCollapsedWorkspaces,
   );
-  final Set<String> _expandedWorkspaces = <String>{};
+  // Null identifies the recent list, separate from every directory.
+  final _previewExtras = <String?, int>{};
   final Set<String> _expandedChatBranches = <String>{};
   final Set<String> _collapsedGroups = <String>{};
   Set<SidebarDirectory> _pinnedDirectories = const <SidebarDirectory>{};
   bool _searchExpanded = false;
   bool _recentHistoryCollapsed = false;
-  bool _recentHistoryExpanded = false;
   String? _errorMessage;
   bool _groupMutationPending = false;
   List<core_proxy.Workspace> _workspaces = const <core_proxy.Workspace>[];
   int _workspaceLoadGeneration = 0;
   StreamSubscription<List<core_proxy.Workspace>>? _workspacesSubscription;
   StreamSubscription<Set<SidebarDirectory>>? _directoryPinsSubscription;
+
+  late final StreamSubscription<Map<String, String>> _repliesSubscription;
+  Set<String> _unreadChatIds = const {};
 
   /// Uses the actual receiving bridge for native conversation operations.
   GeneratedCoreProxyClients get _clients =>
@@ -122,6 +129,10 @@ class _DrawerContentState extends State<DrawerContent> {
   @override
   void initState() {
     super.initState();
+    _repliesSubscription = ChatReplyReceipts(_clients).watch().listen(
+      (replies) => setState(() => _unreadChatIds = replies.keys.toSet()),
+      onError: (Object error) => debugPrint('Failed to watch chat replies: $error'),
+    );
     if (widget.conversationsOnly) _collapsedWorkspaces.clear();
     _searchController.addListener(_onSearchChanged);
     unawaited(_loadWorkspaces());
@@ -204,6 +215,7 @@ class _DrawerContentState extends State<DrawerContent> {
     unawaited(_workspacesSubscription?.cancel());
     unawaited(_directoryPinsSubscription?.cancel());
     _searchController.removeListener(_onSearchChanged);
+    _repliesSubscription.cancel();
     _searchController.dispose();
     _historyScrollController.dispose();
     super.dispose();
@@ -550,7 +562,7 @@ class _DrawerContentState extends State<DrawerContent> {
       setState(() {
         _collapsedWorkspaces.remove(section.key);
         _rememberedCollapsedWorkspaces.remove(section.key);
-        _expandedWorkspaces.remove(section.key);
+        _previewExtras.remove(section.key);
       });
       await _loadWorkspaces();
     });
@@ -822,9 +834,13 @@ class _DrawerContentState extends State<DrawerContent> {
     }
   });
 
-  /// Expands the native preview independently of its workspace header collapse state.
-  void _togglePreview(String key) => setState(() {
-    if (!_expandedWorkspaces.remove(key)) _expandedWorkspaces.add(key);
+  /// Reveals one more page or resets the preview after the last page.
+  void _advancePreview(String? key, bool complete) => setState(() {
+    if (complete) {
+      _previewExtras.remove(key);
+    } else {
+      _previewExtras[key] = (_previewExtras[key] ?? 0) + _previewStep;
+    }
   });
 
   /// Stores group expansion outside the recycled row widgets.
@@ -834,10 +850,6 @@ class _DrawerContentState extends State<DrawerContent> {
 
   void _toggleRecentHistory() => setState(() {
     _recentHistoryCollapsed = !_recentHistoryCollapsed;
-  });
-
-  void _toggleRecentPreview() => setState(() {
-    _recentHistoryExpanded = !_recentHistoryExpanded;
   });
 
   /// Limits native reordering to conversations within the same workspace.
@@ -914,7 +926,10 @@ class _DrawerContentState extends State<DrawerContent> {
     history: history,
     title: history.title,
     selected: _isChatRouteSelected && widget.currentChatId == history.id,
-    isRunning: widget.activeStreamingChatIds.contains(history.id),
+    isRunning: widget.activeStreamingChatIds.contains(history.id) &&
+        !widget.attention.containsKey(history.id),
+    attention: widget.attention[history.id],
+    unread: _unreadChatIds.contains(history.id),
     appearance: widget.appearance,
     nested: false,
     childToggle: childCount == 0

@@ -61,17 +61,16 @@ impl PeerSyncMethod {
         )
     }
 
+    /// Resolves a wire name without decoding an outgoing operation batch.
+    pub(crate) fn named(name: &str) -> Result<Self, CoreLinkError> {
+        serde_json::from_value(serde_json::Value::String(name.to_owned())).map_err(|_| {
+            CoreLinkError::new("PEER_SYNC_METHOD_DENIED", "Method is not a peer synchronization operation")
+        })
+    }
+
     /// Validates the exact peer method and its typed operation envelope.
     pub(crate) fn fromRequest(request: &CoreCallRequest) -> Result<Self, CoreLinkError> {
-        let method: Self = serde_json::from_value(serde_json::Value::String(
-            request.methodName.clone(),
-        ))
-        .map_err(|_| {
-            CoreLinkError::new(
-                "PEER_SYNC_METHOD_DENIED",
-                "Method is not a peer synchronization operation",
-            )
-        })?;
+        let method = Self::named(&request.methodName)?;
         if method == Self::SyncApplyOperations {
             let args: ApplyOperations =
                 operit_link::fromCoreValue(request.args.clone()).map_err(|_| {
@@ -91,7 +90,13 @@ impl PeerSyncMethod {
                 }
             },
             Self::SyncPrepareChatFiles | Self::SyncChatFileBoundary => { let _: PrepareChatFiles = operit_link::fromCoreValue(request.args.clone()).map_err(|e| CoreLinkError::new("PEER_SYNC_INVALID_CHAT", e.to_string()))?; },
-            Self::SyncReadSnapshot | Self::SyncReadCoverage => { let _: ReadSnapshot = operit_link::fromCoreValue(request.args.clone()).map_err(|e| CoreLinkError::new("PEER_SYNC_INVALID_SNAPSHOT", e.to_string()))?; },
+            Self::SyncReadSnapshot | Self::SyncReadCoverage => {
+                let args: ReadSnapshot = operit_link::fromCoreValue(request.args.clone())
+                    .map_err(|e| CoreLinkError::new("PEER_SYNC_INVALID_SNAPSHOT", e.to_string()))?;
+                if method == Self::SyncReadCoverage && args.superseded.is_some() {
+                    return Err(CoreLinkError::new("PEER_SYNC_INVALID_SNAPSHOT", "Coverage has no base"));
+                }
+            },
             Self::SyncRepairSnapshot => { let _: RepairSnapshot = operit_link::fromCoreValue(request.args.clone()).map_err(|e| CoreLinkError::new("PEER_SYNC_INVALID_SNAPSHOT", e.to_string()))?; },
             _ => {},
         }
@@ -107,7 +112,11 @@ struct PrepareChatFiles { chatId: String }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 #[allow(dead_code)]
-struct ReadSnapshot { owner: operit_store::Transaction::Owner, token: String }
+struct ReadSnapshot {
+    owner: operit_store::Transaction::Owner,
+    token: String,
+    superseded: Option<operit_store::RuntimeFileSyncStore::RuntimeFileSyncReference>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

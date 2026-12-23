@@ -61,6 +61,41 @@ class SettingsSatinPalette {
 
 typedef ThemeSatinPalette = SettingsSatinPalette;
 
+/// Applies the compact field treatment used in settings editors.
+InputDecoration satinFieldDecoration(
+  BuildContext context, {
+  required String label,
+  required SettingsSatinPalette satin,
+  String? hint,
+}) {
+  final theme = Theme.of(context);
+  final scheme = theme.colorScheme;
+  final radius = BorderRadius.circular(11);
+  return InputDecoration(
+    labelText: label,
+    hintText: hint,
+    isDense: true,
+    filled: true,
+    fillColor: satin.trackFill,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+    border: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: satin.trackBorder, width: 0.85),
+    ),
+    enabledBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(color: satin.trackBorder, width: 0.85),
+    ),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: radius,
+      borderSide: BorderSide(
+        color: scheme.primary.withValues(alpha: 0.72),
+        width: 1.15,
+      ),
+    ),
+  );
+}
+
 /// Unified glass card with a tinted icon badge and section header.
 class SatinSectionCard extends StatelessWidget {
   const SatinSectionCard({
@@ -461,7 +496,7 @@ class SatinMiniSwitch extends StatelessWidget {
 }
 
 /// Interactive satin switch card with optional custom leading graphic and subtitle.
-class SatinSwitchTile extends StatefulWidget {
+class SatinSwitchTile extends StatelessWidget {
   const SatinSwitchTile({
     super.key,
     this.tileKey,
@@ -486,13 +521,56 @@ class SatinSwitchTile extends StatefulWidget {
   final ValueChanged<bool> onChanged;
   final double? minHeight;
 
+  /// Uses the same row layout and interaction states as navigation actions.
   @override
-  State<SatinSwitchTile> createState() => _SatinSwitchTileState();
+  Widget build(BuildContext context) => SatinActionTile(
+    tileKey: tileKey,
+    icon: icon,
+    leading: leading,
+    title: title,
+    subtitle: subtitle,
+    minHeight: minHeight,
+    selected: value,
+    trailing: SatinMiniSwitch(value: value, onChanged: onChanged),
+    onTap: () => onChanged(!value),
+  );
 }
 
-class _SatinSwitchTileState extends State<SatinSwitchTile> {
+/// Shared settings row for actions and toggle controls.
+class SatinActionTile extends StatefulWidget {
+  /// Creates a compact action with an optional custom trailing control.
+  const SatinActionTile({
+    super.key,
+    this.tileKey,
+    this.icon,
+    this.leading,
+    required this.title,
+    this.subtitle,
+    this.minHeight,
+    this.selected = false,
+    this.trailing = const Icon(Icons.chevron_right_rounded, size: 18),
+    required this.onTap,
+  }) : assert(icon != null || leading != null);
+
+  final Key? tileKey;
+  final IconData? icon;
+  final Widget? leading;
+  final String title;
+  final String? subtitle;
+  final double? minHeight;
+  final bool selected;
+  final Widget trailing;
+  final VoidCallback onTap;
+
+  /// Tracks pointer hover without changing the persisted selection.
+  @override
+  State<SatinActionTile> createState() => _SatinActionTileState();
+}
+
+class _SatinActionTileState extends State<SatinActionTile> {
   bool _hovered = false;
 
+  /// Aligns icons, labels and trailing controls across the settings panel.
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -512,7 +590,7 @@ class _SatinSwitchTileState extends State<SatinSwitchTile> {
             Icon(
               widget.icon,
               size: 14.5,
-              color: widget.value ? scheme.primary : scheme.onSurfaceVariant,
+              color: widget.selected ? scheme.primary : scheme.onSurfaceVariant,
             ),
           SizedBox(width: widget.leading != null ? 10 : 8),
           Expanded(
@@ -525,7 +603,7 @@ class _SatinSwitchTileState extends State<SatinSwitchTile> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.labelMedium?.copyWith(
-                    color: widget.value
+                    color: widget.selected
                         ? satin.primaryLabelColor
                         : scheme.onSurface,
                     fontWeight: OperitFontWeight.medium,
@@ -549,11 +627,7 @@ class _SatinSwitchTileState extends State<SatinSwitchTile> {
             ),
           ),
           const SizedBox(width: 10),
-          SatinMiniSwitch(
-            label: widget.title,
-            value: widget.value,
-            onChanged: widget.onChanged,
-          ),
+          widget.trailing,
         ],
       ),
     );
@@ -565,22 +639,22 @@ class _SatinSwitchTileState extends State<SatinSwitchTile> {
       );
     }
 
-    return Semantics(
-      excludeSemantics: true,
-      label: widget.title,
-      hint: widget.subtitle,
-      toggled: widget.value,
-      enabled: true,
-      onTap: () => widget.onChanged(!widget.value),
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-          decoration: BoxDecoration(
-            color: widget.value
-                ? satin.primaryFill.withValues(alpha: 0.68)
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+        decoration: BoxDecoration(
+          color: widget.selected
+              ? satin.primaryFill.withValues(alpha: 0.68)
+              : (_hovered
+                    ? satin.secondaryFill.withValues(alpha: 0.88)
+                    : satin.trackFill),
+          borderRadius: BorderRadius.circular(10.5),
+          border: Border.all(
+            color: widget.selected
+                ? satin.primaryBorder
                 : (_hovered
                       ? satin.secondaryFill.withValues(alpha: 0.88)
                       : satin.trackFill),
@@ -594,15 +668,15 @@ class _SatinSwitchTileState extends State<SatinSwitchTile> {
               width: 0.85,
             ),
           ),
-          child: Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(10.5),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: widget.tileKey,
-              onTap: () => widget.onChanged(!widget.value),
-              child: content,
-            ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(10.5),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: widget.tileKey,
+            onTap: widget.onTap,
+            child: content,
           ),
         ),
       ),
