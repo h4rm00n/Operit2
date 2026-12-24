@@ -145,9 +145,22 @@ jobs:
           python3 tools/build_scripts/models_dev_bundle.py
           (cd plugins/packages/buildin/workflow && corepack pnpm install --frozen-lockfile)
 
+      # Regenerate the Dart proxy files before the build so the native-assets
+      # hook's rewrite does not race the kernel snapshot.
+      - name: Pre-generate Dart proxies
+        if: inputs.products != 'cli'
+        run: cargo check --manifest-path core/crates/proxy/local/Cargo.toml --quiet
+
+      # A first run can fail with "File modified during build" when the
+      # native-assets hook regenerates proxies mid-snapshot; once generated
+      # content is stable, the rerun is deterministic.
       - name: Build and package Linux app
         if: inputs.products != 'cli'
-        run: python3 tools/build_scripts/build_flutter_linux.py --enforce-lockfile
+        run: |
+          python3 tools/build_scripts/build_flutter_linux.py --enforce-lockfile || {
+            echo "::notice::first build failed (proxy regeneration race), retrying"
+            python3 tools/build_scripts/build_flutter_linux.py --enforce-lockfile
+          }
 
       - name: Build and package Linux CLI
         if: inputs.products != 'app'
