@@ -65,6 +65,25 @@ class SidebarMoreMenuButton<T> extends StatelessWidget {
           colorScheme.surfaceContainerHighest.withValues(alpha: 0.75),
           colorScheme.surface,
         ),
+        elevation: 6,
+        shadowColor: Colors.black.withValues(alpha: 0.45),
+        offset: const Offset(0, 4),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.4)),
+        ),
+        constraints: const BoxConstraints(minWidth: 118, maxWidth: 156),
+        menuPadding: const EdgeInsets.all(4),
+        onOpened: () => onMenuOpenChanged?.call(true),
+        onCanceled: () => onMenuOpenChanged?.call(false),
+        onSelected: (action) {
+          onMenuOpenChanged?.call(false);
+          onSelected(action);
+        },
+        child:
+            child ??
+            ThemeHistoryMoreGlyph(color: color, side: side, compact: compact),
+        itemBuilder: (context) => buildSidebarMenuItems(context, actions),
       ),
     );
   }
