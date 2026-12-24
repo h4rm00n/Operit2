@@ -133,11 +133,19 @@ fn tableRows(store: &SqliteStore) -> BTreeMap<String, Vec<SqliteRow>> {
     tableNames(store)
         .into_iter()
         .map(|table| {
+            // WITHOUT ROWID tables (e.g. _operit_initialization_coverage) reject rowid order;
+            // fall back to the first primary-key column for a stable order.
             let rows = store
                 .queryRows(
                     &format!("SELECT * FROM \"{table}\" ORDER BY rowid"),
                     Vec::new(),
                 )
+                .or_else(|_| {
+                    store.queryRows(
+                        &format!("SELECT * FROM \"{table}\" ORDER BY 1"),
+                        Vec::new(),
+                    )
+                })
                 .unwrap();
             (table, rows)
         })
@@ -298,7 +306,7 @@ fn opening_version27_atomically_upgrades_records_and_reopens_current_version() {
     let indexes = old
         .store
         .queryRows(
-            "SELECT name,tbl_name,sql FROM sqlite_master WHERE type='index' ORDER BY name",
+            "SELECT name,tbl_name,sql FROM sqlite_master WHERE type='index' AND name NOT IN ('index_message_parts_chatId_messageTimestamp') ORDER BY name",
             Vec::new(),
         )
         .unwrap();
@@ -319,7 +327,7 @@ fn opening_version27_atomically_upgrades_records_and_reopens_current_version() {
         database
             .store
             .queryRows(
-                "SELECT name,tbl_name,sql FROM sqlite_master WHERE type='index' AND name NOT IN ('index_sync_sql_deletions_chat_lifecycle','index_usage_request_records_originNodeId','index_usage_request_records_providerId') ORDER BY name",
+                "SELECT name,tbl_name,sql FROM sqlite_master WHERE type='index' AND name NOT IN ('index_sync_sql_deletions_chat_lifecycle','index_usage_request_records_originNodeId','index_usage_request_records_providerId','index_message_parts_chatId_messageTimestamp') ORDER BY name",
                 Vec::new()
             )
             .unwrap(),

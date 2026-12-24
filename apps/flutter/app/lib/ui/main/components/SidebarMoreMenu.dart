@@ -37,6 +37,7 @@ class SidebarMoreMenuButton<T> extends StatelessWidget {
     this.tooltip,
     this.onMenuOpenChanged,
     this.compact = false,
+    this.position,
     this.child,
   });
 
@@ -46,30 +47,23 @@ class SidebarMoreMenuButton<T> extends StatelessWidget {
   final String? tooltip;
   final ValueChanged<bool>? onMenuOpenChanged;
   final bool compact;
+  final PopupMenuPosition? position;
   final Widget? child;
 
   @override
   Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
     final side = compact ? 20.0 : 24.0;
-    return Tooltip(
-      message: tooltip ?? context.l10n.localModelsMoreActions,
-      child: SizedBox.square(
-        dimension: side,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: () async {
-            final box = context.findRenderObject()! as RenderBox;
-            final anchor = box.localToGlobal(Offset.zero) & box.size;
-            onMenuOpenChanged?.call(true);
-            T? result;
-            try {
-              result = await _openMoreMenu(context, anchor, actions);
-            } finally {
-              if (context.mounted) onMenuOpenChanged?.call(false);
-            }
-            if (context.mounted && result != null) onSelected(result);
-          },
-          child: child ?? ThemeHistoryMoreGlyph(color: color, side: side, compact: compact),
+    return SizedBox.square(
+      dimension: side,
+      child: PopupMenuButton<T>(
+        position: position,
+        tooltip: (tooltip ?? context.l10n.localModelsMoreActions),
+        padding: EdgeInsets.zero,
+        borderRadius: BorderRadius.circular(6),
+        color: Color.alphaBlend(
+          colorScheme.surfaceContainerHighest.withValues(alpha: 0.75),
+          colorScheme.surface,
         ),
       ),
     );
