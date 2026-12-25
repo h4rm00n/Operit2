@@ -130,6 +130,18 @@ jobs:
           sudo apt-get update
           # clang + lld (wasm-ld) are required by the music_studio plugin wasm prebuild
           sudo apt-get install -y libclang-dev clang lld
+          # The gradle task defaults LIBCLANG_PATH to /usr/lib, which is the Arch
+          # layout; on Ubuntu libclang lives under /usr/lib/llvm-*, so point
+          # OPERIT_LIBCLANG_DIR at the real directory for bindgen.
+          libclang_so="$(dpkg -L libclang-dev libclang1-18 2>/dev/null | grep -E '/libclang(-[0-9]+)?\.so(\.[0-9.]+)?$' | head -1)"
+          if [ -z "$libclang_so" ]; then
+            libclang_so="$(find /usr/lib/llvm-* -name 'libclang.so*' 2>/dev/null | head -1)"
+          fi
+          if [ -z "$libclang_so" ]; then
+            echo "::error::cannot locate libclang"; exit 1
+          fi
+          echo "libclang resolved: $libclang_so"
+          echo "OPERIT_LIBCLANG_DIR=$(dirname "$libclang_so")" >> "$GITHUB_ENV"
 
       - name: Restore Android signing material
         env:
