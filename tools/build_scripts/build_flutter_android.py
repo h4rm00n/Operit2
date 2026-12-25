@@ -151,7 +151,7 @@ def verify_android_release_signatures(apk_path: Path, expected_signer: str) -> N
             # shape finds nothing. All schemes share one certificate for a
             # Gradle-signed release, so collapse duplicates.
             certificates = list(dict.fromkeys(re.findall(
-                r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})$",
+                r"^Signer #\d+ certificate SHA-256 digest: ([a-f0-9]{64})\s*$",
                 result.stdout, re.M,
             )))
             if certificates != [expected_signer]:
