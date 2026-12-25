@@ -67,7 +67,7 @@ jobs:
 
   build-android:
     needs: build-android-runtime
-    runs-on: windows-2025
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
       RUSTFLAGS: -Awarnings
@@ -101,14 +101,12 @@ jobs:
           java-version: "21"
 
       - name: Install FVM
-        shell: pwsh
         run: |
-          dart pub global activate fvm $env:FVM_VERSION
-          "$env:APPDATA\Pub\Cache\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          dart pub global activate fvm "$FVM_VERSION"
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
 
       - name: Install project Flutter SDK
         working-directory: apps/flutter/app
-        shell: pwsh
         run: fvm install --skip-pub-get
 
       - name: Install Rust
@@ -118,67 +116,42 @@ jobs:
           targets: aarch64-linux-android
 
       - name: Install pinned NDK and SDK cmake
-        shell: pwsh
         run: |
-          $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/latest/bin/sdkmanager.bat"
-          if (-not (Test-Path $sdkmanager)) {
-            $sdkmanager = Join-Path $env:ANDROID_HOME "cmdline-tools/bin/sdkmanager.bat"
-          }
-          if (-not (Test-Path $sdkmanager)) {
-            $sdkmanager = Join-Path $env:ANDROID_SDK_ROOT "cmdline-tools/latest/bin/sdkmanager.bat"
-          }
-          if (-not (Test-Path $sdkmanager)) { throw "sdkmanager not found under ANDROID_HOME=$env:ANDROID_HOME" }
-          $yes = @("y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y", "y")
-          $yes | & $sdkmanager "ndk;28.2.13676358" "cmake;3.22.1" | Out-Null
-          $cmake = Join-Path $env:ANDROID_HOME "cmake/3.22.1/bin/cmake.exe"
-          if (-not (Test-Path $cmake)) { throw "SDK cmake 3.22.1 was not installed at $cmake" }
-          $ninja = Join-Path $env:ANDROID_HOME "cmake/3.22.1/bin/ninja.exe"
-          if (-not (Test-Path $ninja)) { Write-Warning "SDK cmake package did not provide $ninja" }
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$ANDROID_HOME/cmdline-tools/bin/sdkmanager"; fi
+          if [ ! -x "$sdkmanager" ]; then sdkmanager="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"; fi
+          if [ ! -x "$sdkmanager" ]; then echo "sdkmanager not found under ANDROID_HOME=$ANDROID_HOME" >&2; exit 1; fi
+          yes | "$sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" > /dev/null
+          cmake="$ANDROID_HOME/cmake/3.22.1/bin/cmake"
+          [ -x "$cmake" ] || { echo "SDK cmake 3.22.1 was not installed at $cmake" >&2; exit 1; }
 
       - name: Prepare Android bindgen libclang
-        shell: pwsh
         run: |
-          $version = "21.1.8"
-          $packageName = "libclang.runtime.win-x64.$version"
-          $toolsDir = "target/operit-build-tools"
-          $packageDir = Join-Path $toolsDir $packageName
-          $archive = Join-Path $toolsDir "$packageName.nupkg"
-          New-Item -ItemType Directory -Force -Path $toolsDir | Out-Null
-          Invoke-WebRequest -Uri "https://www.nuget.org/api/v2/package/libclang.runtime.win-x64/$version" -OutFile $archive
-          Expand-Archive -Path $archive -DestinationPath $packageDir -Force
-          $libclang = Join-Path $packageDir "runtimes/win-x64/native/libclang.dll"
-          if (-not (Test-Path -LiteralPath $libclang)) {
-            throw "Android bindgen libclang was not prepared at $libclang"
-          }
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
 
       - name: Restore Android signing material
-        shell: pwsh
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
           ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
         run: |
-          $required = @(
-            "ANDROID_RELEASE_KEYSTORE_BASE64",
-            "ANDROID_RELEASE_STORE_PASSWORD",
-            "ANDROID_RELEASE_KEY_ALIAS",
-            "ANDROID_RELEASE_KEY_PASSWORD"
-          )
-          $missing = $required | Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) }
-          if ($missing.Count -gt 0) {
-            throw "Missing required GitHub Actions secrets: $($missing -join ', ')"
-          }
-          $secretsDir = "tools/release/secrets"
-          New-Item -ItemType Directory -Force -Path $secretsDir | Out-Null
-          $keystore = Join-Path $secretsDir "operit2-release.keystore"
-          [System.IO.File]::WriteAllBytes($keystore, [System.Convert]::FromBase64String($env:ANDROID_RELEASE_KEYSTORE_BASE64))
-          @"
+          set -e
+          missing=0
+          for name in ANDROID_RELEASE_KEYSTORE_BASE64 ANDROID_RELEASE_STORE_PASSWORD ANDROID_RELEASE_KEY_ALIAS ANDROID_RELEASE_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then echo "Missing required GitHub Actions secret: $name" >&2; missing=1; fi
+          done
+          [ "$missing" = 0 ] || exit 1
+          secrets_dir="tools/release/secrets"
+          mkdir -p "$secrets_dir"
+          printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 -d > "$secrets_dir/operit2-release.keystore"
+          cat > "$secrets_dir/android-signing.properties" <<PROPS
           RELEASE_STORE_FILE=operit2-release.keystore
-          RELEASE_STORE_PASSWORD=$env:ANDROID_RELEASE_STORE_PASSWORD
-          RELEASE_KEY_ALIAS=$env:ANDROID_RELEASE_KEY_ALIAS
-          RELEASE_KEY_PASSWORD=$env:ANDROID_RELEASE_KEY_PASSWORD
-          "@ | Set-Content -Path (Join-Path $secretsDir "android-signing.properties") -Encoding utf8
+          RELEASE_STORE_PASSWORD=$ANDROID_RELEASE_STORE_PASSWORD
+          RELEASE_KEY_ALIAS=$ANDROID_RELEASE_KEY_ALIAS
+          RELEASE_KEY_PASSWORD=$ANDROID_RELEASE_KEY_PASSWORD
+          PROPS
 
       - name: Cache source-built Android V8
         uses: actions/cache@v4
@@ -187,31 +160,26 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
 
       - name: Provision TypeScript and Emscripten for plugin prebuild
-        shell: pwsh
         run: |
           npm install --prefix .ci-tools/typescript --no-audit --no-fund "typescript@5.9.3"
-          & (Join-Path ".ci-tools" "typescript/node_modules/.bin/tsc.cmd") --version
-          if (-not (Test-Path ".ci-tools/emsdk")) {
+          .ci-tools/typescript/node_modules/.bin/tsc --version
+          if [ ! -d .ci-tools/emsdk ]; then
             git clone --quiet --depth 1 --branch 4.0.10 https://github.com/emscripten-core/emsdk.git .ci-tools/emsdk
-          }
-          & python .ci-tools/emsdk/emsdk.py install 4.0.10
-          & python .ci-tools/emsdk/emsdk.py activate 4.0.10
-          if (-not (Test-Path ".ci-tools/emsdk/upstream/emscripten/em++.py")) {
-            throw "Emscripten was not provisioned at .ci-tools/emsdk/upstream/emscripten/em++.py"
-          }
+          fi
+          python3 .ci-tools/emsdk/emsdk.py install 4.0.10
+          python3 .ci-tools/emsdk/emsdk.py activate 4.0.10
+          [ -f .ci-tools/emsdk/upstream/emscripten/em++.py ] || { echo "Emscripten was not provisioned" >&2; exit 1; }
 
       - name: Build and package Android app
-        shell: pwsh
         run: |
-          $version = (Select-String -Path apps/flutter/app/pubspec.yaml -Pattern '^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$').Matches
-          if ($version.Count -ne 1) {
-            throw "apps/flutter/app/pubspec.yaml must contain exactly one release version line"
-          }
-          python tools/build_scripts/build_flutter_android.py --build-name $version[0].Groups[1].Value --build-number $version[0].Groups[2].Value --enforce-lockfile
+          version=$(grep -m1 '^version:' apps/flutter/app/pubspec.yaml | sed 's/^version:[[:space:]]*//')
+          name=$(printf '%s' "$version" | cut -d+ -f1)
+          number=$(printf '%s' "$version" | cut -d+ -f2)
+          [ -n "$name" ] && [ -n "$number" ] || { echo "pubspec.yaml version line not parseable: $version" >&2; exit 1; }
+          python3 tools/build_scripts/build_flutter_android.py --build-name "$name" --build-number "$number" --enforce-lockfile
 
       - name: Build and package Android module
-        shell: pwsh
-        run: python tools/build_scripts/build_android_module_release.py --enforce-lockfile
+        run: python3 tools/build_scripts/build_android_module_release.py --enforce-lockfile
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
