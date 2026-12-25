@@ -18,7 +18,6 @@ import '../../features/chat/components/part/ChatActivityDisclosure.dart';
 import '../../features/chat/viewmodel/ChatSelectionTransition.dart';
 import '../../features/chat/viewmodel/ChatMessageLookupRequests.dart';
 import '../../features/chat/components/NewChatIntro.dart';
-import '../../features/chat/components/WorkspaceShell.dart';
 import '../../features/chat/components/workspace/WorkspaceUnbindDialog.dart';
 import '../../features/chat/components/workspace/WorkspaceCreateDialog.dart';
 import '../navigation/AppNavigationModels.dart';
@@ -391,32 +390,6 @@ class _DrawerContentState extends State<DrawerContent> {
     await _runGroupMutation(() => _activateChat(id));
   }
 
-  /// Opens the selected workspace's existing folder controls, independent of search.
-  Future<void> _openWorkspaceSettings(String workspaceId) async {
-    final chats = widget.histories.where(
-      (chat) => chat.workspaceId == workspaceId,
-    );
-    final current = widget.currentChatId;
-    final String id;
-    if (current != null && chats.any((chat) => chat.id == current)) {
-      id = current;
-      widget.onConversationActivated();
-    } else {
-      id = chats.isEmpty
-          ? await _chatCoreProxy.createNewChat(
-              setAsCurrentChat: false,
-              sourceChatId: null,
-              parentChatId: null,
-              workspaceId: workspaceId,
-              input: null,
-            )
-          : chats.first.id;
-      if (!mounted) return;
-      await _activateChat(id);
-    }
-    WorkspaceShell.sessions.openHomeForChat(id);
-  }
-
   /// Keeps the same split button in desktop and drawer layouts.
   Widget _workspaceCreateBar() => _WorkspaceCreateBar(
     appearance: widget.appearance,
@@ -608,7 +581,15 @@ class _DrawerContentState extends State<DrawerContent> {
       ),
     );
     if (!mounted || workspaceId == null) return;
-    await _runGroupMutation(
+    await _moveConversationToWorkspace(history, workspaceId);
+  }
+
+  /// Persists the workspace selected by the picker or a sidebar drop.
+  Future<void> _moveConversationToWorkspace(
+    core_proxy.ChatHistoryListItem history,
+    String workspaceId,
+  ) {
+    return _runGroupMutation(
       () => _chatCoreProxy.moveChatToWorkspace(
         chatId: history.id,
         workspaceId: workspaceId,
@@ -849,6 +830,7 @@ class _DrawerContentState extends State<DrawerContent> {
       final section = _WorkspaceSection(
         key: 'workspace:$workspaceId',
         label: workspace.name,
+        workspace: workspace,
         workspaceId: workspaceId,
         subtitle: workspace.folders.isEmpty
             ? null
@@ -948,14 +930,14 @@ class _DrawerContentState extends State<DrawerContent> {
     await _saveOrder(reordered, history);
   }
 
-  /// Accepts native row drops only inside the same workspace projection.
+  /// Reorders within a workspace or changes the binding across workspaces.
   Future<void> _moveConversationTo(
     core_proxy.ChatHistoryListItem moved,
     core_proxy.ChatHistoryListItem target,
   ) async {
-    if (moved.id == target.id ||
-        _workspaceKey(moved) != _workspaceKey(target)) {
-      return;
+    if (moved.id == target.id) return;
+    if (_workspaceKey(moved) != _workspaceKey(target)) {
+      return _moveConversationToWorkspace(moved, target.workspaceId!.trim());
     }
     final from = widget.histories.indexWhere((item) => item.id == moved.id);
     final to = widget.histories.indexWhere((item) => item.id == target.id);
@@ -964,7 +946,7 @@ class _DrawerContentState extends State<DrawerContent> {
     }
     final reordered = List<core_proxy.ChatHistoryListItem>.of(widget.histories);
     reordered.insert(to, reordered.removeAt(from));
-    await _saveOrder(reordered, moved);
+    await _runGroupMutation(() => _saveOrder(reordered, moved));
   }
 
   /// Persists native ordering through the generic canonical conversation operation.
@@ -1056,10 +1038,15 @@ class _DrawerContentState extends State<DrawerContent> {
     ),
     onMoveTo: (moved) {
       if (recent) return;
-      unawaited(_runGroupMutation(() => _moveConversationTo(moved, history)));
+      unawaited(_moveConversationTo(moved, history));
     },
     canAcceptDrop: (moved) =>
-        !recent && _workspaceKey(moved) == _workspaceKey(history),
+        !recent &&
+        !_groupMutationPending &&
+        (_workspaceKey(moved) == _workspaceKey(history) ||
+            _workspaces.any(
+              (workspace) => workspace.id.trim() == history.workspaceId?.trim(),
+            )),
   );
 
   Widget _sidebarHeader(Widget tabs) {
@@ -1433,12 +1420,14 @@ class _WorkspaceSection {
     required this.key,
     required this.label,
     this.workspaceId,
+    this.workspace,
     this.subtitle,
     required this.canCreate,
   });
   final String key;
   final String label;
   final String? workspaceId;
+  final core_proxy.Workspace? workspace;
   final String? subtitle;
   final bool canCreate;
   final List<core_proxy.ChatHistoryListItem> histories =

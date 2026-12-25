@@ -854,13 +854,13 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
     ) -> ToolRuntimeSupportFuture<'a, Result<(), String>> {
         Box::pin(async move {
             let pending = {
-                let mut holder = self.chatRuntimeHolder.lock().await;
+                let mut holder = operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder);
                 holder
                     .getCore(ChatRuntimeSlot::MAIN)
                     .switchChat(chatId.to_string())
             };
             pending.await?;
-            self.chatRuntimeHolder.lock().await.observeStats();
+            operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder).observeStats();
             Ok(())
         })
     }
@@ -886,7 +886,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
             // and publication flows. Do not reserve every chat runtime while plugins run.
             if !setAsCurrentChat {
                 let (mut history, service) = {
-                    let mut holder = self.chatRuntimeHolder.lock().await;
+                    let mut holder = operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder);
                     let core = holder.getCore(ChatRuntimeSlot::MAIN);
                     let service = core.enhancedAiService.clone()
                         .ok_or_else(|| "Chat creation requires an initialized AI runtime".to_string())?;
@@ -913,13 +913,13 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                 return Ok(chatId);
             }
             let pending = {
-                let mut holder = self.chatRuntimeHolder.lock().await;
+                let mut holder = operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder);
                 holder
                     .getCore(ChatRuntimeSlot::MAIN)
                     .createNewChat(setAsCurrentChat, sourceChatId, parentChatId, None, input)
             };
             let chatId = pending.await?;
-            self.chatRuntimeHolder.lock().await.observeStats();
+            operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder).observeStats();
             Ok(chatId)
         })
     }
@@ -1024,7 +1024,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                 let _executionGuard = admitted.lease.requestGuard();
                 let result = runAdmittedChatTurn(holder.clone(), &admitted, &taskOwner).await;
                 let captured = {
-                    let mut runtime = holder.lock().await;
+                    let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
                     runtime.getCore(admitted.slot.clone()).messageProcessingDelegate
                         .nativeCommittedTurnReceipt(&admitted.handle.chatId, &admitted.handle.executionId)
                 };
@@ -1094,13 +1094,13 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
         operit_host_api::HostManager::defaultHostRuntimeTaskSchedulerHost()
             .scheduleHostRuntimeAsyncTask("native-chat-cancel", Box::new(move || Box::pin(async move {
                 let pending = {
-                    let mut runtime = holder.lock().await;
+                    let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
                     runtime.getCore(slot).cancelNativeChatExecution(&capturedChatId, &executionId)
                 };
                 if let Err(error) = pending.await {
                     operit_util::AppLogger::AppLogger::e("NativeChatCancel", &error);
                 }
-                holder.lock().await.observeStats();
+                operit_host_api::tracked_lock!("chatRuntimeHolder", holder).observeStats();
             }))).map_err(|error| format!("Native chat cancellation scheduling failed: {error}"))?;
         Ok(ChatCancelResult { chatId: chatId.to_string(), cancelRequested: true })
     }
@@ -1116,7 +1116,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
             use operit_plugin_sdk::js_sdk::results::{JsOptional, MessageSendOutcome, MessageSendResultData};
             let slot = runtimeChatSlotToRuntimeSlot(request.slot);
             let (mut context, chatInputHandler) = {
-                let mut holder = self.chatRuntimeHolder.lock().await;
+                let mut holder = operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder);
                 let core = holder.getCore(slot.clone());
                 let chatId = match request.chatId.clone() {
                     Some(chatId) => chatId,
@@ -1157,7 +1157,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
             request.turnOptions.chatInputSubmitRequestedHandled = true;
             request.turnOptions.chatInputSubmittedHandled = true;
             let pending = {
-                let mut holder = self.chatRuntimeHolder.lock().await;
+                let mut holder = operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder);
                 let core = holder.getCore(slot.clone());
                 let reply = request.replyToMessageTimestamp.map(|timestamp| core.chatHistoryDelegate.chatHistoryManager
                     .loadChatMessageVariant(&context.chatId, timestamp, 0).map_err(|error| error.to_string())).transpose()?;
@@ -1166,7 +1166,7 @@ impl ToolRuntimeSupport for RuntimeToolSupport {
                     request.attachments, reply, request.turnOptions, None)
             };
             let submission = pending.await?;
-            self.chatRuntimeHolder.lock().await.observeStats();
+            operit_host_api::tracked_lock!("chatRuntimeHolder", self.chatRuntimeHolder).observeStats();
             submission.wait().await
         })
     }
@@ -1194,7 +1194,7 @@ impl RuntimeToolSupport {
         let hostManager = self.hostManager.clone();
         let chatRuntimeHolder = self.chatRuntimeHolder.clone();
         move || Box::pin(async move {
-            let modelErrors = chatRuntimeHolder.lock().await
+            let modelErrors = operit_host_api::tracked_lock!("chatRuntimeHolder", chatRuntimeHolder)
                 .getCore(ChatRuntimeSlot::MAIN).messageProcessingDelegate.toastEventFlow.clone();
             let providerErrors = modelErrors.clone();
             let bindings = bindings?;
@@ -1359,7 +1359,7 @@ async fn finalizeAdmittedChatSend(
     let publication = if matches!(&result, Ok(value) if matches!(value.outcome, MessageSendOutcome::Blocked { .. } | MessageSendOutcome::Consumed { .. })) {
         Ok(())
     } else {
-        let mut runtime = holder.lock().await;
+        let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
         let publication = runtime.getCore(slot).finishNativeChatSequence(&receipt, notifyReply, matches!(admitted.work, AdmittedChatTurnWork::Submit { .. }));
         runtime.observeStats();
         publication
@@ -1375,7 +1375,7 @@ async fn finalizeAdmittedChatSend(
         (Ok(result), Ok(())) => {
             if let Some(participantId) = admitted.work.summaryParticipantAfter(&result.outcome) {
                 let (mut coordinator, mut service) = {
-                    let mut runtime = holder.lock().await;
+                    let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
                     let core = runtime.getCore(admitted.slot.clone());
                     let service = core.enhancedAiService.as_ref()
                         .ok_or("Completed chat execution has no enhanced AI service")?.clone();
@@ -1415,7 +1415,7 @@ async fn runAdmittedChatTurn(
                 mimeType: attachment.mimeType.clone(), fileSize: attachment.fileSize, content: attachment.content.clone(),
             }).collect::<Vec<_>>();
             let (mut context, sequenceHandler) = {
-                let mut runtime = holder.lock().await;
+                let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
                 let core = runtime.getCore(admitted.slot.clone());
                 let sequenceHandler = core.toolPkgHandlerForPluginHooks()?;
                 let context = core.prepareChatInputSubmit(
@@ -1450,7 +1450,7 @@ async fn runAdmittedChatTurn(
             if admitted.cancelled.load(Ordering::Acquire) { return Ok(cancelledBeforeNativeTurn(admitted)); }
             match turn {
                 ChatInitialTurn::RecordOnly => {
-                    let mut runtime = holder.lock().await;
+                    let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
                     if admitted.cancelled.load(Ordering::Acquire) { return Ok(cancelledBeforeNativeTurn(admitted)); }
                     let result = runtime.getCore(admitted.slot.clone()).recordOnlySequenceInput(chatId, &text,
                         &attachments, input.replyToMessageTimestamp.as_value().copied(), &admitted.lease);
@@ -1464,7 +1464,7 @@ async fn runAdmittedChatTurn(
             (Some(participantId.clone()), String::new(), Vec::new(), None, Some(ChatTurnContinuation { userMessageTimestamp: *userMessageTimestamp }), false, None),
     };
     let submission = {
-        let mut runtime = holder.lock().await;
+        let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
         if admitted.cancelled.load(Ordering::Acquire) { return Ok(cancelledBeforeNativeTurn(admitted)); }
         let core = runtime.getCore(admitted.slot.clone());
         let reply = replyTimestamp.map(|timestamp| core.chatHistoryDelegate.chatHistoryManager
@@ -1491,7 +1491,7 @@ async fn runAdmittedChatTurn(
     };
     let submission = submission.await?;
     let cancellation = {
-        let mut runtime = holder.lock().await;
+        let mut runtime = operit_host_api::tracked_lock!("chatRuntimeHolder", holder);
         let cancellation = admitted.cancelled.load(Ordering::Acquire).then(|| {
             runtime.getCore(admitted.slot.clone())
                 .cancelNativeChatExecution(chatId, &admitted.handle.executionId)
@@ -1501,7 +1501,7 @@ async fn runAdmittedChatTurn(
     };
     if let Some(cancellation) = cancellation {
         cancellation.await?;
-        holder.lock().await.observeStats();
+        operit_host_api::tracked_lock!("chatRuntimeHolder", holder).observeStats();
     }
     submission.wait().await
 }
