@@ -128,7 +128,8 @@ jobs:
       - name: Prepare Android bindgen libclang
         run: |
           sudo apt-get update
-          sudo apt-get install -y libclang-dev
+          # clang + lld (wasm-ld) are required by the music_studio plugin wasm prebuild
+          sudo apt-get install -y libclang-dev clang lld
 
       - name: Restore Android signing material
         env:
