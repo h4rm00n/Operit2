@@ -105,15 +105,17 @@ jobs:
           dart pub global activate fvm "$FVM_VERSION"
           echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
 
+      # fvm 4.x keeps the SDKs under ~/fvm/versions (not ~/.fvm); cache the
+      # selected SDK so `fvm install` and flutter precache stop re-downloading.
       - name: Cache Flutter SDK and Dart packages
         uses: actions/cache@v4
         with:
           path: |
-            ~/.fvm
+            ~/fvm/versions
             ~/.pub-cache
-          key: ${{ runner.os }}-flutter-${{ hashFiles('apps/flutter/app/.fvmrc', 'apps/flutter/app/pubspec.lock') }}-v1
+          key: ${{ runner.os }}-flutter-sdk-${{ hashFiles('apps/flutter/app/.fvmrc', 'apps/flutter/app/pubspec.lock') }}-v1
           restore-keys: |
-            ${{ runner.os }}-flutter-
+            ${{ runner.os }}-flutter-sdk-
 
       - name: Cache Gradle and Android SDK packages
         uses: actions/cache@v4
