@@ -196,7 +196,7 @@ jobs:
 
       - name: Restore Android app core artifacts
         id: restore-app-core
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .ci-tools/android-native-cache/app
           key: ${{ runner.os }}-${{ env.RUST_TOOLCHAIN_VERSION }}-ndk28.2-${{ hashFiles('.ci-tools/android-native-cache/keys/app') }}
@@ -240,9 +240,18 @@ jobs:
           [ -n "$name" ] && [ -n "$number" ] || { echo "pubspec.yaml version line not parseable: $version" >&2; exit 1; }
           python3 tools/build_scripts/build_flutter_android.py --build-name "$name" --build-number "$number" --enforce-lockfile --android-project-arg=operitCachedBridgeDir="$GITHUB_WORKSPACE/.ci-tools/android-native-cache/app"
 
+      # Save as soon as the App build succeeds rather than relying on the
+      # end-of-job cache post step: a later canceled step would lose it.
+      - name: Save Android app core artifacts
+        if: steps.restore-app-core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-tools/android-native-cache/app
+          key: ${{ runner.os }}-${{ env.RUST_TOOLCHAIN_VERSION }}-ndk28.2-${{ hashFiles('.ci-tools/android-native-cache/keys/app') }}
+
       - name: Restore Android module core artifacts
         id: restore-module-core
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .ci-tools/android-native-cache/module
           key: ${{ runner.os }}-${{ env.RUST_TOOLCHAIN_VERSION }}-ndk28.2-${{ hashFiles('.ci-tools/android-native-cache/keys/module') }}
@@ -275,6 +284,13 @@ jobs:
         env:
           OPERIT_ANDROID_REUSE_BRIDGE: ${{ steps.module-native.outputs.reuse }}
         run: python3 tools/build_scripts/build_android_module_release.py --enforce-lockfile --android-project-arg=operitCachedBridgeDir="$GITHUB_WORKSPACE/.ci-tools/android-native-cache/module"
+
+      - name: Save Android module core artifacts
+        if: steps.restore-module-core.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ci-tools/android-native-cache/module
+          key: ${{ runner.os }}-${{ env.RUST_TOOLCHAIN_VERSION }}-ndk28.2-${{ hashFiles('.ci-tools/android-native-cache/keys/module') }}
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
