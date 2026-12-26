@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
@@ -22,6 +23,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--build-name")
     parser.add_argument("--build-number")
     parser.add_argument("--enforce-lockfile", action="store_true")
+    parser.add_argument("--android-project-arg", action="append", default=[])
     parser.add_argument("--dist-dir", type=Path, default=DIST_DIR)
     return parser.parse_args()
 
@@ -85,10 +87,15 @@ def main() -> int:
         raise ValueError("Module release workspace must stay inside tools/release/work")
     reset_dir(work)
     module = work / "module-arm64-v8a"
+    if os.environ.get("OPERIT_ANDROID_SKIP_PLUGIN_PREPARE") != "1":
+        from common import prepare_plugin_assets
+        prepare_plugin_assets(flutter_assets=True)
     command = [sys.executable, REPO_ROOT / "apps/android-module/build.py", "--output", module,
                "--release-version", version, "--build-name", build_name, "--build-number", build_number]
     if args.enforce_lockfile:
         command.append("--enforce-lockfile")
+    for project_arg in args.android_project_arg:
+        command.append(f"--android-project-arg={project_arg}")
     run(command)
     destination = args.dist_dir / release_asset_name("module", "android", "arm64-v8a", "zip")
     package_module(module, destination)

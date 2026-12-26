@@ -89,6 +89,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--enforce-lockfile", action="store_true")
     parser.add_argument("--skip-proxy-generation", action="store_true")
     parser.add_argument("--skip-signing", action="store_true")
+    parser.add_argument("--android-project-arg", action="append", default=[])
     parser.add_argument("--dist-dir", type=Path, default=DIST_DIR)
     add_app_build_options(parser)
     return parser.parse_args()
@@ -210,6 +211,8 @@ def main() -> int:
         "android-arm64",
         "--android-project-arg=operitRuntime=app",
     ]
+    for project_arg in args.android_project_arg:
+        command.append(f"--android-project-arg={project_arg}")
     command.extend(flutter_build_options(args))
     if args.build_name:
         command.extend(["--build-name", args.build_name])

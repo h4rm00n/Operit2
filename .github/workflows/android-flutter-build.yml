@@ -105,6 +105,28 @@ jobs:
           dart pub global activate fvm "$FVM_VERSION"
           echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
 
+      - name: Cache Flutter SDK and Dart packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.fvm
+            ~/.pub-cache
+          key: ${{ runner.os }}-flutter-${{ hashFiles('apps/flutter/app/.fvmrc', 'apps/flutter/app/pubspec.lock') }}-v1
+          restore-keys: |
+            ${{ runner.os }}-flutter-
+
+      - name: Cache Gradle and Android SDK packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            $ANDROID_HOME/ndk/28.2.13676358
+            $ANDROID_HOME/cmake/3.22.1
+          key: ${{ runner.os }}-android-sdk-gradle-${{ hashFiles('apps/flutter/app/pubspec.lock', 'apps/flutter/app/android/**/*.gradle*', 'apps/flutter/app/android/gradle/wrapper/*') }}-v1
+          restore-keys: |
+            ${{ runner.os }}-android-sdk-gradle-
+
       - name: Install project Flutter SDK
         working-directory: apps/flutter/app
         run: fvm install --skip-pub-get
@@ -166,11 +188,36 @@ jobs:
           RELEASE_KEY_PASSWORD=$ANDROID_RELEASE_KEY_PASSWORD
           PROPS
 
-      - name: Cache source-built Android V8
+      # Cache only the final native artifacts, not Cargo's multi-GB target
+      # directory. The content key covers every local crate reachable from the
+      # bridge plus the Android entry point, lockfile and pinned toolchain.
+      - name: Compute Android core cache keys
+        run: python3 tools/build_scripts/android_native_cache_key.py
+
+      - name: Restore Android app core artifacts
+        id: restore-app-core
+        uses: actions/cache@v4
+        with:
+          path: .ci-tools/android-native-cache/app
+          key: ${{ runner.os }}-${{ env.RUST_TOOLCHAIN_VERSION }}-ndk28.2-${{ hashFiles('.ci-tools/android-native-cache/keys/app') }}
+
+      - name: Restore source-built Android V8
         uses: actions/cache@v4
         with:
           path: tools/release/work/android-v8
           key: ${{ runner.os }}-${{ runner.arch }}-android-v8-${{ hashFiles('tools/build_scripts/prepare_android_v8.py', 'apps/flutter/native/operit-flutter-bridge/Cargo.lock') }}
+
+      - name: Enable verified native artifact reuse
+        id: app-native
+        run: |
+          bridge=.ci-tools/android-native-cache/app/aarch64-linux-android
+          if [ -s "$bridge/liboperit_flutter_bridge.so" ] && [ -s "$bridge/liboperit_local_llm.so" ]; then
+            echo "reuse=1" >> "$GITHUB_OUTPUT"
+            echo "Reusing content-keyed Android app core artifacts"
+          else
+            echo "reuse=0" >> "$GITHUB_OUTPUT"
+            echo "No matching Android app core artifacts; compiling from source"
+          fi
 
       - name: Provision TypeScript and Emscripten for plugin prebuild
         run: |
@@ -184,15 +231,50 @@ jobs:
           [ -f .ci-tools/emsdk/upstream/emscripten/em++.py ] || { echo "Emscripten was not provisioned" >&2; exit 1; }
 
       - name: Build and package Android app
+        env:
+          OPERIT_ANDROID_REUSE_BRIDGE: ${{ steps.app-native.outputs.reuse }}
         run: |
           version=$(grep -m1 '^version:' apps/flutter/app/pubspec.yaml | sed 's/^version:[[:space:]]*//')
           name=$(printf '%s' "$version" | cut -d+ -f1)
           number=$(printf '%s' "$version" | cut -d+ -f2)
           [ -n "$name" ] && [ -n "$number" ] || { echo "pubspec.yaml version line not parseable: $version" >&2; exit 1; }
-          python3 tools/build_scripts/build_flutter_android.py --build-name "$name" --build-number "$number" --enforce-lockfile
+          python3 tools/build_scripts/build_flutter_android.py --build-name "$name" --build-number "$number" --enforce-lockfile --android-project-arg=operitCachedBridgeDir="$GITHUB_WORKSPACE/.ci-tools/android-native-cache/app"
+
+      - name: Restore Android module core artifacts
+        id: restore-module-core
+        uses: actions/cache@v4
+        with:
+          path: .ci-tools/android-native-cache/module
+          key: ${{ runner.os }}-${{ env.RUST_TOOLCHAIN_VERSION }}-ndk28.2-${{ hashFiles('.ci-tools/android-native-cache/keys/module') }}
+
+      # A feature change only requires rebuilding the bridge and its final
+      # dependency graph, not another plugin/codegen preparation pass. Keep
+      # Cargo's in-run target state so shared crates are reused by the module.
+      - name: Prepare Android module build
+        id: module-native
+        env:
+          OPERIT_ANDROID_APP_REUSE: ${{ steps.app-native.outputs.reuse }}
+        run: |
+          if [ "$OPERIT_ANDROID_APP_REUSE" = "1" ]; then
+            # The restored App artifact is staged separately; a cold Cargo
+            # rebuild remains necessary when only the module cache is absent.
+            echo "App native artifacts were reused"
+          fi
+          echo "OPERIT_ANDROID_SKIP_PLUGIN_PREPARE=1" >> "$GITHUB_ENV"
+          module=.ci-tools/android-native-cache/module/aarch64-linux-android
+          if [ -s "$module/liboperit_flutter_bridge.so" ] && [ -s "$module/liboperit_local_llm.so" ]; then
+            echo "reuse=1" >> "$GITHUB_OUTPUT"
+            echo "Reusing content-keyed Android module core artifacts"
+          else
+            echo "reuse=0" >> "$GITHUB_OUTPUT"
+            rm -f apps/flutter/native/operit-flutter-bridge/target/aarch64-linux-android/release/liboperit_flutter_bridge.so
+            rm -f apps/flutter/native/operit-flutter-bridge/target/aarch64-linux-android/release/liboperit_local_llm.so
+          fi
 
       - name: Build and package Android module
-        run: python3 tools/build_scripts/build_android_module_release.py --enforce-lockfile
+        env:
+          OPERIT_ANDROID_REUSE_BRIDGE: ${{ steps.module-native.outputs.reuse }}
+        run: python3 tools/build_scripts/build_android_module_release.py --enforce-lockfile --android-project-arg=operitCachedBridgeDir="$GITHUB_WORKSPACE/.ci-tools/android-native-cache/module"
 
       - name: Upload Android artifacts
         uses: actions/upload-artifact@v4

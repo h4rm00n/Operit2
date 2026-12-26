@@ -36,6 +36,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="New module output directory; ZIP output is not accepted")
     parser.add_argument("--build-name")
     parser.add_argument("--build-number")
+    parser.add_argument("--android-project-arg", action="append", default=[])
     parser.add_argument("--release-version", help="Stamp module.prop with the shared release version; requires --build-number")
     parser.add_argument("--enforce-lockfile", action="store_true")
     return parser.parse_args()
@@ -48,7 +49,7 @@ def elf_arm64(data: bytes, label: str) -> None:
 
 
 def build_apk(build_name: str | None = None, build_number: str | None = None,
-              enforce_lockfile: bool = False) -> Path:
+              enforce_lockfile: bool = False, android_project_args: list[str] | None = None) -> Path:
     """Build the shared Dart UI and JNI library with the module application's Android entry point."""
     ensure_android_signing()
     flutter = flutter_command()
@@ -58,6 +59,8 @@ def build_apk(build_name: str | None = None, build_number: str | None = None,
     flutter_pub_get(enforce_lockfile=enforce_lockfile)
     command = [flutter, "build", "apk", "--release", "--split-per-abi",
                "--target-platform", "android-arm64", "--android-project-arg=operitRuntime=module"]
+    for project_arg in android_project_args or []:
+        command.append(f"--android-project-arg={project_arg}")
     if build_name:
         command.extend(["--build-name", build_name])
     if build_number:
@@ -170,7 +173,9 @@ def main() -> int:
         raise FileExistsError(f"Module output already exists: {args.output}")
     if args.release_version is not None and args.build_number is None:
         raise ValueError("--release-version requires --build-number")
-    apk = args.apk.resolve() if args.apk else build_apk(args.build_name, args.build_number, args.enforce_lockfile)
+    apk = args.apk.resolve() if args.apk else build_apk(
+        args.build_name, args.build_number, args.enforce_lockfile, args.android_project_arg,
+    )
     print(json.dumps(assemble(apk, args.output, release_version=args.release_version,
                               build_number=args.build_number), ensure_ascii=False, indent=2))
     return 0

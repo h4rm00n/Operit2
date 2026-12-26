@@ -8,6 +8,7 @@ import shlex
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -220,6 +221,41 @@ class ModuleReleaseTests(ModuleFixture, unittest.TestCase):
         self.assertIn("--android-project-arg=operitRuntime=module", command)
         self.assertEqual(command[command.index("--build-name") + 1], "2.0.0")
         self.assertEqual(command[command.index("--build-number") + 1], "2042")
+
+    def test_module_build_forwards_native_cache_project_argument(self):
+        """Preserve the independently restored native artifact path through both wrappers."""
+        app = self.root / "flutter"
+        apk = app / "build/app/outputs/flutter-apk/app-arm64-v8a-release.apk"
+        apk.parent.mkdir(parents=True)
+        apk.write_bytes(b"built apk")
+        cache_arg = "operitCachedBridgeDir=/ci/android-native-cache/module"
+        with (patch.object(builder, "FLUTTER_APP_DIR", app),
+              patch.object(builder, "ensure_android_signing"),
+              patch.object(builder, "flutter_command", return_value="flutter-test"),
+              patch.object(builder, "configure_android_flutter_sdk"),
+              patch.object(builder, "require_command"),
+              patch.object(builder, "generate_dart_proxy_artifacts"),
+              patch.object(builder, "flutter_pub_get"),
+              patch.object(builder, "run") as run):
+            self.assertEqual(builder.build_apk("2.0.0", "2042", True, [cache_arg]), apk)
+        command = run.call_args.args[0]
+        self.assertIn(f"--android-project-arg={cache_arg}", command)
+        self.assertIn("--android-project-arg=operitRuntime=module", command)
+
+    def test_release_wrapper_forwards_native_cache_project_argument(self):
+        """Keep the cache argument intact through the release wrapper."""
+        module = self.root / "release/work/android-module/module-arm64-v8a"
+        with (patch.object(module_release, "RELEASE_DIR", self.root / "release"),
+              patch.object(module_release, "MODULE_WORK_DIR", module.parent),
+              patch.object(module_release, "release_version", return_value="2.0.0-preview.42"),
+              patch.object(module_release, "reset_dir"),
+              patch.object(module_release, "package_module"),
+              patch.object(module_release, "run") as run,
+              patch.object(sys, "argv", ["build_android_module_release.py",
+                                         "--android-project-arg=operitCachedBridgeDir=/ci/module"])):
+            self.assertEqual(module_release.main(), 0)
+        command = run.call_args.args[0]
+        self.assertIn("--android-project-arg=operitCachedBridgeDir=/ci/module", command)
 
 
 @unittest.skipUnless(MODULE_SHELL, "Set OPERIT_MODULE_TEST_SHELL to execute module installation checks")

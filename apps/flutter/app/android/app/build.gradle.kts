@@ -143,6 +143,10 @@ val selectedOperitRustTargets = selectedOperitRustTargets(operitRustTargets)
 val operitRuntime = providers.gradleProperty("operitRuntime").getOrElse("app")
 require(operitRuntime in setOf("app", "module")) { "Unsupported operitRuntime=$operitRuntime" }
 val operitExternalRuntime = operitRuntime == "module"
+// CI restores immutable native artifacts outside Cargo's target directory so
+// App and module variants can have separate content-addressed cache entries.
+val operitCachedBridgeRoot = providers.gradleProperty("operitCachedBridgeDir").orNull
+    ?.let { file(it) }
 val operitModuleAndroid = layout.projectDirectory.dir("../../../../android-module/android")
 
 android {
@@ -406,6 +410,9 @@ val prepareOperitAndroidV8Tasks = selectedOperitRustTargets.associateWith { targ
 }
 
 val syncOperitPlugins = tasks.register<Exec>("syncOperitPlugins") {
+    // The App and module are built sequentially in the same CI workspace.
+    // Their plugin bytes are identical; only the Android entry point changes.
+    onlyIf { System.getenv("OPERIT_ANDROID_SKIP_PLUGIN_PREPARE") != "1" }
     workingDir = operitRepoRoot
     commandLine(
         operitPluginSyncPython.absolutePath,
@@ -425,14 +432,42 @@ androidComponents {
             "profile", "release" -> "release"
             else -> throw GradleException("Unsupported Android Rust build type: ${variant.buildType}")
         }
+        val operitReuseCachedBridge = providers.environmentVariable("OPERIT_ANDROID_REUSE_BRIDGE")
+            .map { it == "1" }
+            .getOrElse(false)
+        val operitBridgeDirectories = selectedOperitRustTargets.associateWith { target ->
+            val cargoBridgeDirectory = operitBridgeCrate.resolve(
+                "target/${target.rustTarget}/$rustProfile",
+            )
+            val cachedBridgeDirectory = operitCachedBridgeRoot
+                ?.resolve(target.rustTarget)
+                ?.takeIf {
+                    operitReuseCachedBridge &&
+                        it.resolve("liboperit_flutter_bridge.so").isFile &&
+                        it.resolve("liboperit_local_llm.so").isFile
+                }
+            cachedBridgeDirectory ?: cargoBridgeDirectory
+        }
         val cargoBuildOperitFlutterBridgeTasks = selectedOperitRustTargets.map { target ->
             val abiTaskSuffix = target.abi.replace("-", "").replace("_", "")
-            val bridgeLibrary = operitBridgeCrate.resolve(
-                "target/${target.rustTarget}/$rustProfile/liboperit_flutter_bridge.so",
-            )
+            val bridgeDirectory = operitBridgeDirectories.getValue(target)
+            val bridgeLibrary = bridgeDirectory.resolve("liboperit_flutter_bridge.so")
             tasks.register<Exec>("cargoBuildOperitFlutterBridge$variantTaskSuffix$abiTaskSuffix") {
                 dependsOn(syncOperitPlugins)
                 dependsOn(prepareOperitAndroidV8Tasks.getValue(target))
+                // CI restores immutable, content-keyed libraries. Their presence
+                // proves this source/toolchain tuple was already compiled; an
+                // unconditional rebuild would discard that optimization.
+                val reuseCachedBridge = operitReuseCachedBridge &&
+                    operitCachedBridgeRoot?.resolve(target.rustTarget) == bridgeDirectory
+                onlyIf {
+                    !reuseCachedBridge ||
+                        !bridgeLibrary.isFile ||
+                        !bridgeLibrary.parentFile.resolve("liboperit_local_llm.so").isFile
+                }
+                // Cache misses must always rebuild; existing untracked Cargo
+                // outputs must not masquerade as verified CI artifacts.
+                outputs.upToDateWhen { reuseCachedBridge }
                 val clangPrefix = target.rustTarget
                 val apiLevel = android.defaultConfig.minSdk
                     ?: throw GradleException("Android minSdk is required for the Rust toolchain")
@@ -535,6 +570,18 @@ androidComponents {
                             throw GradleException("Missing Android Rust $rustProfile library: $library")
                         }
                     }
+                    if (operitCachedBridgeRoot != null && !reuseCachedBridge) {
+                        // Publish a completed cold build for the next content-
+                        // keyed cache save; the staging source stays Cargo's.
+                        val cacheDirectory = operitCachedBridgeRoot.resolve(target.rustTarget)
+                        cacheDirectory.mkdirs()
+                        nativeLibraries.forEach { library ->
+                            library.copyTo(
+                                cacheDirectory.resolve(library.name),
+                                overwrite = true,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -551,9 +598,7 @@ androidComponents {
                     from(operitBridgeJniLibs.resolve(target.abi)) {
                         exclude("liboperit_flutter_bridge.so", "liboperit_local_llm.so")
                     }
-                    from(operitBridgeCrate.resolve(
-                        "target/${target.rustTarget}/$rustProfile",
-                    )) {
+                    from(operitBridgeDirectories.getValue(target)) {
                         include("liboperit_flutter_bridge.so", "liboperit_local_llm.so")
                     }
                 }
