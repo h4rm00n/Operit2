@@ -276,8 +276,10 @@ jobs:
             echo "Reusing content-keyed Android module core artifacts"
           else
             echo "reuse=0" >> "$GITHUB_OUTPUT"
-            rm -f apps/flutter/native/operit-flutter-bridge/target/aarch64-linux-android/release/liboperit_flutter_bridge.so
-            rm -f apps/flutter/native/operit-flutter-bridge/target/aarch64-linux-android/release/liboperit_local_llm.so
+            # Do not delete target/ .so files here: Cargo rebuilds the bridge
+            # itself when the android-module-app feature changes, and the
+            # shared liboperit_local_llm.so comes from the inference crate's
+            # build script (not rebuilt when its fingerprint is unchanged).
           fi
 
       - name: Build and package Android module
