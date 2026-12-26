@@ -127,6 +127,17 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-android-sdk-gradle-
 
+      # fvp's CMake configure downloads the MDK SDK from sourceforge's
+      # "nightly" URL, which intermittently fails with "HTTP response code
+      # said error" (run 51952626946). deps.cmake reuses an existing
+      # mdk-sdk/ (FindMDK.cmake + .fvp-deps.sha256) without any download,
+      # so caching it removes both the flake and the 63 MB download.
+      - name: Cache fvp MDK SDK
+        uses: actions/cache@v4
+        with:
+          path: apps/flutter/thirdparty/fvp/android/mdk-sdk
+          key: ${{ runner.os }}-fvp-mdk-${{ hashFiles('apps/flutter/thirdparty/fvp/pubspec.yaml') }}-v1
+
       - name: Install project Flutter SDK
         working-directory: apps/flutter/app
         run: fvm install --skip-pub-get
