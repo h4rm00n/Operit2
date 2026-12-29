@@ -21,7 +21,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: merge-verification
+  # Per-branch: a dispatch on one branch must not cancel a run started from another.
+  group: merge-verification-${{ github.ref_name }}
   cancel-in-progress: true
 
 jobs:
