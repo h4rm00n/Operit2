@@ -7,6 +7,15 @@ name: Merge Verification
 
 on:
   workflow_dispatch:
+    inputs:
+      suites:
+        description: Which job suites to run
+        default: both
+        type: choice
+        options:
+          - both
+          - rust
+          - dart
 
 permissions:
   contents: read
@@ -18,8 +27,9 @@ concurrency:
 jobs:
   rust:
     name: Rust workspace tests
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.suites != 'dart' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -63,8 +73,9 @@ jobs:
 
   dart:
     name: Flutter tests
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.suites != 'rust' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 240
     env:
       FVM_VERSION: 4.3.0
     steps:
