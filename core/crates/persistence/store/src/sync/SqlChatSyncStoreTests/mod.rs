@@ -2266,8 +2266,9 @@ fn chat_database_uses_wal_without_changing_other_sqlite_files() {
     assert_eq!(store.queryScalar::<i64>("PRAGMA journal_size_limit", vec![]).unwrap(), 67_108_864);
     // 32768 comes from initializeSchema; WAL must be enabled after page_size or the file keeps 4096.
     assert_eq!(store.queryScalar::<i64>("PRAGMA page_size", vec![]).unwrap(), 32768);
-    // Durability stays at SQLite's FULL default until the user opts into NORMAL.
-    assert_eq!(store.queryScalar::<i64>("PRAGMA synchronous", vec![]).unwrap(), 2);
+    // Durability: NORMAL, and the autocheckpoint keeps the at-risk window small.
+    assert_eq!(store.queryScalar::<i64>("PRAGMA synchronous", vec![]).unwrap(), 1);
+    assert_eq!(store.queryScalar::<i64>("PRAGMA wal_autocheckpoint", vec![]).unwrap(), 256);
 
     // A non-chat SQLite file opened through the same host and store must keep the default journal.
     let host = crate::RuntimeStorageHost::defaultRuntimeStorageHost();
@@ -2284,6 +2285,9 @@ fn chat_database_uses_wal_without_changing_other_sqlite_files() {
     store.withDatabaseFile(|| Ok(host.writeBytes(&main_path, &bytes)?)).unwrap();
     assert_eq!(store.queryScalar::<String>("PRAGMA journal_mode", vec![]).unwrap().to_lowercase(), "wal");
     assert_eq!(store.queryScalar::<i64>("PRAGMA journal_size_limit", vec![]).unwrap(), 67_108_864);
+    // Connection-scoped settings came back with the reopened connection.
+    assert_eq!(store.queryScalar::<i64>("PRAGMA synchronous", vec![]).unwrap(), 1);
+    assert_eq!(store.queryScalar::<i64>("PRAGMA wal_autocheckpoint", vec![]).unwrap(), 256);
 
     // Pending WAL frames are folded back into the main file and the sidecar shrinks to zero.
     insertChatMessage(&db, "wal-maintenance", 10, "payload");
