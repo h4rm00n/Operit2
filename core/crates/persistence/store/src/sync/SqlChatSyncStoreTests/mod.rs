@@ -1433,13 +1433,26 @@ fn chat_disk_reclamation_respects_idle_leases_and_upgrades_legacy_files() {
         let store = db.store();
         let host = crate::RuntimeStorageHost::defaultRuntimeStorageHost();
         let path = crate::RuntimeStorageHost::runtimeStoragePath(&paths.sqlite_database_path());
-        let size = || host.list(path.rsplit_once('/').unwrap().0).unwrap().into_iter().find(|entry|entry.path == path).unwrap().size;
+        // Under WAL a commit's bytes live in the -wal sidecar until a checkpoint, so the physical
+        // footprint is the main file plus its sidecars, not the main file alone.
+        let size = || {
+            let main = host.list(path.rsplit_once('/').unwrap().0).unwrap().into_iter()
+                .find(|entry| entry.path == path).unwrap().size;
+            let sidecars = format!("{path}-wal");
+            let shm = format!("{path}-shm");
+            let frame = |wanted: &str| host.list(path.rsplit_once('/').unwrap().0).unwrap().into_iter()
+                .find(|entry| entry.path == wanted).map_or(0, |entry| entry.size);
+            main + frame(&sidecars) + frame(&shm)
+        };
         assert_eq!(store.queryScalar::<i64>("PRAGMA auto_vacuum", vec![]).unwrap(), 2);
         if legacy { store.executeBatch("PRAGMA auto_vacuum=NONE; VACUUM;").unwrap(); }
         insertChatMessage(&db, "survivor", 1, "preserved");
         source.recordMessageSnapshot("survivor", 1).unwrap();
         let receipt = source.receipt().unwrap();
         store.executeBatch("CREATE TABLE retired(payload BLOB); INSERT INTO retired VALUES(zeroblob(8388608)); DROP TABLE retired;").unwrap();
+        // WAL keeps this pass's frames in the sidecar until checkpoint; fold them into the main
+        // file first so both measurements count the same physical pages.
+        store.executeBatch("PRAGMA wal_checkpoint(TRUNCATE);").unwrap();
         let before = size();
         let lease = store.beginChatExecution("survivor").unwrap();
         store.chat_maintenance().reclaim().unwrap();
@@ -2239,5 +2252,49 @@ fn scope_content_index_tracks_deletion_changes_and_upgrades_existing_data() {
     // A non-dominated key remains meaningful even if it has no current message body.
     database.store().execute("DELETE FROM sync_sql_versions WHERE kind='messages' AND chatId='other-chat'", vec![]).unwrap();
     assert_ne!(before, checkedScopeContent(&store));
+    AppDatabase::closeDatabase();
+}
+
+/// The chat database opens in WAL with a bounded stale journal, other SQLite files keep their
+/// layout, the setting survives a reopen, and idle maintenance folds pending WAL frames back.
+#[test]
+fn chat_database_uses_wal_without_changing_other_sqlite_files() {
+    let _guard = DATABASE_MUTEX.lock().unwrap_or_else(|error| error.into_inner());
+    let (paths, db, _sync) = openTestStore("chat-wal-config");
+    let store = db.store();
+    assert_eq!(store.queryScalar::<String>("PRAGMA journal_mode", vec![]).unwrap().to_lowercase(), "wal");
+    assert_eq!(store.queryScalar::<i64>("PRAGMA journal_size_limit", vec![]).unwrap(), 67_108_864);
+    // 32768 comes from initializeSchema; WAL must be enabled after page_size or the file keeps 4096.
+    assert_eq!(store.queryScalar::<i64>("PRAGMA page_size", vec![]).unwrap(), 32768);
+    // Durability stays at SQLite's FULL default until the user opts into NORMAL.
+    assert_eq!(store.queryScalar::<i64>("PRAGMA synchronous", vec![]).unwrap(), 2);
+
+    // A non-chat SQLite file opened through the same host and store must keep the default journal.
+    let host = crate::RuntimeStorageHost::defaultRuntimeStorageHost();
+    let other = SqliteStore::openWithHost(crate::RuntimeStorageHost::defaultRuntimeSqliteHost(), "runtime/not-chat.sqlite").unwrap();
+    other.executeBatch("CREATE TABLE t(x)").unwrap();
+    assert_eq!(other.queryScalar::<String>("PRAGMA journal_mode", vec![]).unwrap().to_lowercase(), "delete");
+    assert_eq!(other.queryScalar::<i64>("PRAGMA journal_size_limit", vec![]).unwrap(), -1);
+    assert!(!host.exists("runtime/not-chat.sqlite-wal").unwrap_or(false), "other SQLite files must not create a WAL sidecar");
+
+    // A restore replaces the file and reopens it: the connection-scoped limit must be reapplied.
+    let main_path = crate::RuntimeStorageHost::runtimeStoragePath(&paths.sqlite_database_path());
+    let bytes = store.withDatabaseFile(|| Ok(host.readBytes(&main_path)?)).unwrap();
+    store.executeBatch("PRAGMA journal_mode=DELETE;").unwrap();
+    store.withDatabaseFile(|| Ok(host.writeBytes(&main_path, &bytes)?)).unwrap();
+    assert_eq!(store.queryScalar::<String>("PRAGMA journal_mode", vec![]).unwrap().to_lowercase(), "wal");
+    assert_eq!(store.queryScalar::<i64>("PRAGMA journal_size_limit", vec![]).unwrap(), 67_108_864);
+
+    // Pending WAL frames are folded back into the main file and the sidecar shrinks to zero.
+    insertChatMessage(&db, "wal-maintenance", 10, "payload");
+    store.executeBatch("PRAGMA wal_autocheckpoint=0;").unwrap();
+    insertChatMessage(&db, "wal-maintenance", 11, "pending frame");
+    assert!(host.list(main_path.rsplit_once('/').unwrap().0).unwrap().into_iter()
+        .any(|entry| entry.path == format!("{main_path}-wal") && entry.size > 0));
+    store.chat_maintenance().reclaim().unwrap();
+    let wal = host.list(main_path.rsplit_once('/').unwrap().0).unwrap().into_iter()
+        .find(|entry| entry.path == format!("{main_path}-wal"));
+    assert!(wal.is_none_or(|entry| entry.size == 0), "idle maintenance checkpoints pending WAL frames");
+    assert_eq!(store.queryScalar::<i64>("SELECT count(*) FROM messages WHERE chatId='wal-maintenance'", vec![]).unwrap(), 2);
     AppDatabase::closeDatabase();
 }

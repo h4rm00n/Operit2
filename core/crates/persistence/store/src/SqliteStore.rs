@@ -61,7 +61,10 @@ impl ChatMaintenance {
         let Ok(guard) = connection.try_lock() else { return Ok(()); };
         let mut guard = LockWait::new("sqlite.maintenance", connection.as_ref()).acquired(guard);
         let Ok(_reservation) = leases.reserve(DatabaseOperation::Idle) else { return Ok(()); };
-        if let Some(db) = guard.as_deref_mut() { crate::SqliteMaintenance::reclaim(db)?; }
+        if let Some(db) = guard.as_deref_mut() {
+            crate::SqliteMaintenance::reclaim(db)?;
+            crate::SqliteMaintenance::checkpoint_chat_database(db)?;
+        }
         Ok(())
     }
 }
@@ -136,6 +139,24 @@ impl SqliteStore {
         Ok(LockedConnection(guard))
     }
 
+
+    /// The chat database is the only store carrying streaming chat traffic; every other SQLite
+    /// file is low-rate, and staging copies for backups or rebuilds must keep their own layout.
+    fn isChatDatabase(storagePath: &str) -> bool {
+        storagePath == operit_host_api::RuntimeStorageLayout::SQLITE_DATABASE_PATH
+    }
+
+    /// Applies the chat database write configuration to one live connection.
+    fn configureChatConnection(connection: &mut dyn RuntimeSqliteConnection) -> Result<(), SqliteStoreError> {
+        crate::SqliteMaintenance::configure_chat_database(connection)?;
+        Ok(())
+    }
+
+    /// Applies the chat database write configuration to the live shared connection.
+    pub(crate) fn configureChatDatabase(&self) -> Result<(), SqliteStoreError> {
+        let mut connection = self.lockedConnection("sqlite.configureChatDatabase")?;
+        Self::configureChatConnection(&mut *connection)
+    }
 
     /// Opens an explicitly validated host path without platform-specific filesystem access.
     pub fn openWithHost(host: Arc<dyn operit_host_api::RuntimeSqliteHost>, storagePath: &str) -> Result<Self, SqliteStoreError> {
@@ -239,6 +260,11 @@ impl SqliteStore {
         *guard = Some(connection);
         guard.as_mut().expect("reopened SQLite connection").execute("PRAGMA foreign_keys = ON", Vec::new())?;
         guard.as_mut().expect("reopened SQLite connection").execute("PRAGMA recursive_triggers = ON", Vec::new())?;
+        if Self::isChatDatabase(&self.storagePath) {
+            // A restored or rebuilt file may predate WAL, and journal_size_limit is per-connection.
+            let connection = guard.as_mut().expect("reopened SQLite connection");
+            Self::configureChatConnection(connection.as_mut())?;
+        }
         result
     }
 
