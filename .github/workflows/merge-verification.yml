@@ -36,9 +36,11 @@ jobs:
           python-version: '3.12'
       # JsEngineTests embed toolpkg_usearch_demo files via include_bytes!/include_str!,
       # speech_transport_tests embeds device_speech_processor's dist/processor.js, and
-      # build.rs validates the generated plugin asset indexes; all come from
-      # sync_plugin_packages.py. --source all (buildin+external+examples) is required:
-      # plain "runtime" skips examples/ and leaves the embedded files missing.
+      # build.rs validates the generated plugin asset indexes. runtime scope (buildin+
+      # external) provides the first and third; examples/ must NOT be synced: the demo
+      # toolpkg archives fail sync's plugin parse gate (no registerToolPkg export),
+      # so the one examples artifact the workspace embeds is built directly with the
+      # pinned tsc (same binary sync's prebuilds use).
       # Same provisioning as the dart job minus FVM and the .g.dart checks.
       # .venv is NOT Dart-only: character_cards' pack script spawns .venv/bin/python
       # for vendor/usearch/build.py (stdlib-only, a bare venv suffices).
@@ -52,7 +54,9 @@ jobs:
           sudo apt-get install -y --no-install-recommends emscripten lld
       - name: Generate runtime assets and models.dev catalog
         run: |
-          python plugins/tools/sync_plugin_packages.py --source all --no-hot-reload
+          python plugins/tools/sync_plugin_packages.py --source runtime --no-hot-reload
+          .ci-tools/typescript/node_modules/.bin/tsc -p plugins/packages/examples/device_speech_processor/tsconfig.json
+          test -s plugins/packages/examples/device_speech_processor/dist/processor.js
           python tools/build_scripts/models_dev_bundle.py
       - name: cargo test (workspace, keep going after failures)
         run: cargo test --locked --manifest-path core/Cargo.toml --workspace --no-fail-fast
