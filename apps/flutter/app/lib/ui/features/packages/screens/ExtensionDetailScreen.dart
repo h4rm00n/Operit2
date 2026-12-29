@@ -71,25 +71,20 @@ class _ToolPkgDetails extends _KindDetails {
   final core_proxy.ToolPkgContainerDetails? details;
   final List<core_proxy.ToolPkgContainerRuntime> runtimes;
 
-  /// Excludes routes that are exposed only through a workspace surface.
+  /// Lists each screen the plugin explicitly exposes for direct navigation once.
   List<core_proxy.ToolPkgUiRouteRuntime> get standaloneRoutes {
-    final workspaceRoutes = <String>{};
-    final standaloneRouteIds = <String>{};
-    for (final entry in runtime.navigationEntries) {
-      switch (entry.surface) {
-        case 'workspace' || 'workspace_file' || 'workspace_home':
-          workspaceRoutes.add(entry.routeId);
-        case 'toolbox' || 'main_sidebar_plugins' || 'app_bar':
-          if (entry.action == null) standaloneRouteIds.add(entry.routeId);
-      }
-    }
-    return runtime.uiRoutes
-        .where(
-          (route) =>
-              !workspaceRoutes.contains(route.routeId) ||
-              standaloneRouteIds.contains(route.routeId),
-        )
-        .toList();
+    const surfaces = {'toolbox', 'main_sidebar_plugins', 'app_bar'};
+    final routeIds = <String>{
+      for (final entry in runtime.navigationEntries)
+        if (entry.action == null && surfaces.contains(entry.surface))
+          entry.routeId,
+    };
+    return [
+      for (final route in runtime.uiRoutes)
+        if (routeIds.contains(route.routeId) &&
+            route.runtime.toLowerCase() == 'compose_dsl')
+          route,
+    ];
   }
 }
 
@@ -836,14 +831,16 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
     return <Widget>[
       if (runtime.dependencyIssues.isNotEmpty)
         StoreDetailSection(
-          title: l10n.extensionDependencyIssues,
+          title: runtime.dependencyIssues.every((issue) => issue.code == 'suspended_by')
+              ? l10n.extensionPauseReason
+              : l10n.extensionDependencyIssues,
           count: runtime.dependencyIssues.length,
           child: Column(
             children: <Widget>[
               for (final issue in runtime.dependencyIssues)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
-                  child: _dependencyIssueCard(context, issue, data.runtimes),
+                  child: _dependencyIssueCard(context, issue, data),
                 ),
             ],
           ),
@@ -1940,23 +1937,26 @@ class _ExtensionDetailScreenState extends State<ExtensionDetailScreen>
 Widget _dependencyIssueCard(
   BuildContext context,
   core_proxy.ToolPkgDependencyIssue issue,
-  List<core_proxy.ToolPkgContainerRuntime> runtimes,
+  _ToolPkgDetails data,
 ) {
   final l10n = context.l10n;
   // Missing dependencies have no installed manifest from which to read a name.
+  final languageCode = Localizations.localeOf(context).languageCode;
   final name = issue.code == 'missing'
       ? issue.id
       : localizedText(
-          runtimes
+          data.runtimes
               .singleWhere((runtime) => runtime.packageName == issue.id)
               .displayName,
-          languageCode: Localizations.localeOf(context).languageCode,
+          languageCode: languageCode,
         );
   return StoreNoticeCard(
     icon: Icons.link_off_rounded,
     tone: StoreNoticeTone.error,
     title: l10n.extensionDependencyIssueTitle(
-      name,
+      issue.code == 'suspended_by'
+          ? localizedText(data.runtime.displayName, languageCode: languageCode)
+          : name,
       _dependencyIssueStatus(issue, l10n),
     ),
     message: _dependencyIssueDescription(issue, name, l10n),

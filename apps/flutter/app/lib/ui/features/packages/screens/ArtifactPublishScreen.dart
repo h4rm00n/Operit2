@@ -87,6 +87,7 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
   List<core_proxy.PublishablePackageSource> _sources =
       <core_proxy.PublishablePackageSource>[];
   core_proxy.PublishablePackageSource? _selectedSource;
+  Set<String> _supportedPlatforms = {};
   Future<core_proxy.ToolPkgLogoBytes?>? _packageLogoRead;
 
   @override
@@ -166,6 +167,7 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
     final lockedDisplayName = context?.lockedDisplayName.trim();
     setState(() {
       _selectedSource = source;
+      _supportedPlatforms = marketPlatformIds(source.supportedPlatforms);
       _packageLogoRead = source.isToolPkg
           ? widget.clients.application.packageManager().readToolPkgLogoBytes(
               packageName: source.packageName,
@@ -271,6 +273,7 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
       final result = await _publishArtifact(
         clients: widget.clients,
         source: source,
+        supportedPlatforms: _supportedPlatforms.toList(growable: false),
         packageLogo: await _packageLogoRead!,
         displayName: _displayNameController.text,
         description: _descriptionController.text,
@@ -544,6 +547,49 @@ class _ArtifactPublishScreenState extends State<ArtifactPublishScreen> {
                     border: OutlineInputBorder(),
                   ),
                   child: Text(source.apiVersion ?? '1.0.0'),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  context.l10n.marketSupportedPlatforms,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  context.l10n.marketSupportedPlatformsHint,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    FilterChip(
+                      label: Text(context.l10n.marketAllPlatforms),
+                      selected:
+                          _supportedPlatforms.length ==
+                          marketPlatformLabels.length,
+                      onSelected: _publishing || _retryingMarketRegistration
+                          ? null
+                          : (selected) => setState(() {
+                              _supportedPlatforms = selected
+                                  ? marketPlatformLabels.keys.toSet()
+                                  : <String>{};
+                            }),
+                    ),
+                    for (final platform in marketPlatformLabels.entries)
+                      FilterChip(
+                        label: Text(platform.value),
+                        selected: _supportedPlatforms.contains(platform.key),
+                        onSelected: _publishing || _retryingMarketRegistration
+                            ? null
+                            : (selected) => setState(() {
+                                if (selected) {
+                                  _supportedPlatforms.add(platform.key);
+                                } else {
+                                  _supportedPlatforms.remove(platform.key);
+                                }
+                              }),
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 12),
               ],
@@ -1256,6 +1302,7 @@ _GitHubReleaseAssetInfo _requireGitHubReleaseAsset({
 Future<_PublishResult> _publishArtifact({
   required GeneratedCoreProxyClients clients,
   required core_proxy.PublishablePackageSource source,
+  required List<String> supportedPlatforms,
   required core_proxy.ToolPkgLogoBytes? packageLogo,
   required String displayName,
   required String description,
@@ -1465,6 +1512,7 @@ Future<_PublishResult> _publishArtifact({
     'description': trimmedDescription,
     'sourceFileName': source.sourceFileName,
     'apiVersion': source.apiVersion,
+    if (supportedPlatforms.isNotEmpty) 'supportedPlatforms': supportedPlatforms,
   };
 
   onProgress(AppLocalizationContext.current.uiArtifactPublishScreenMessage22);
@@ -1724,6 +1772,7 @@ Future<core_proxy.MarketPublishResponse> _registerMarketEntry({
   final runtimePackageId = payload['runtimePackageId']?.toString() ?? '';
   final assetUrl = payload['downloadUrl']?.toString() ?? '';
   final apiVersion = _emptyToNull(payload['apiVersion']?.toString());
+  final supportedPlatforms = payload['supportedPlatforms'] as List<String>?;
   if (publishContext != null) {
     final canPatchEntry = publishContext.canEditEntry;
     return clients.application.marketStatsApiService().publishArtifactVersion(
@@ -1750,6 +1799,7 @@ Future<core_proxy.MarketPublishResponse> _registerMarketEntry({
           ? payload['allowPublicUpdates'] == true
           : null,
       apiVersion: apiVersion,
+      supportedPlatforms: supportedPlatforms,
     );
   }
   return clients.application.marketStatsApiService().publishArtifact(
@@ -1774,6 +1824,7 @@ Future<core_proxy.MarketPublishResponse> _registerMarketEntry({
     assetName: assetName,
     sha256: sha256,
     apiVersion: apiVersion,
+    supportedPlatforms: supportedPlatforms,
   );
 }
 

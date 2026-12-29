@@ -1,7 +1,7 @@
 /** Describes the default shell and the common directory argument once per chat request. */
 export async function onEnvironmentPrompt(event: ToolPkg.SystemPromptComposeHookEvent): Promise<ToolPkg.PromptHookObjectResult | null> {
     const payload = event.eventPayload;
-    if (payload.stage !== "after_compose_system_prompt" || payload.promptFunctionType !== "CHAT") return null;
+    if (payload.toolsEnabled === false || payload.stage !== "after_compose_system_prompt" || payload.promptFunctionType !== "CHAT") return null;
     // Headless nodes can share this plugin without providing a terminal host.
     const terminal = await Tools.System.terminal.info().catch((error: unknown) => {
         if (String(error).includes("TerminalHost is not registered for this runtime")) return null;

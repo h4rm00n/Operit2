@@ -68,6 +68,10 @@ pub struct ExtensionCatalogCandidate {
     pub category: String,
     pub required_scope: Option<String>,
     pub tool_count: usize,
+    #[serde(default)]
+    pub supported_platforms: Vec<String>,
+    #[serde(default)]
+    pub api_version: String,
     pub subpackage_count: usize,
 }
 
@@ -156,9 +160,7 @@ pub(super) fn snapshot(tools: &AIToolHandler) -> Result<ExtensionCatalogSnapshot
     let mut bundled_available = Vec::<ExtensionCatalogCandidate>::new();
 
     let packageManager = tools.getOrCreatePackageManager();
-    let mut manager = packageManager
-        .lock()
-        .map_err(|error| error.to_string())?;
+    let mut manager = (*packageManager.load_full()).clone();
     let plugin_runtimes = manager.getToolPkgContainerRuntimes();
     let packages = manager.getExecutableAvailablePackages();
     let enabled_names = BTreeSet::from_iter(manager.getEnabledPackageNames());
@@ -195,6 +197,8 @@ pub(super) fn snapshot(tools: &AIToolHandler) -> Result<ExtensionCatalogSnapshot
             required_scope: candidate.requiredInstallationScope.clone(),
             tool_count: candidate.toolCount,
             subpackage_count: candidate.subpackageCount,
+            supported_platforms: candidate.supportedPlatforms.clone(),
+            api_version: candidate.apiVersion.clone(),
         });
     }
 
@@ -468,8 +472,8 @@ pub(super) async fn check_updates(
     Ok(results)
 }
 
-pub(super) fn delete_diagnostic(
-    app: &OperitApplication,
+pub(super) async fn delete_diagnostic(
+    manager: &arc_swap::ArcSwap<operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager>,
     diagnostic: ExtensionCatalogDiagnostic,
 ) -> Result<bool, String> {
     let issue = ToolPkgLoadIssue {
@@ -480,11 +484,7 @@ pub(super) fn delete_diagnostic(
         message: diagnostic.message,
         packageKind: diagnostic.package_kind,
     };
-    let packageManager = app.packageManager();
-    let mut manager = packageManager
-        .lock()
-        .map_err(|error| error.to_string())?;
-    manager.deleteToolPkgLoadIssue(issue)?;
+    operit_tools::tools::packTool::RuntimePackageManager::RuntimePackageManager::edit(manager, |owner| owner.deleteToolPkgLoadIssue(issue)).await?;
     Ok(true)
 }
 
@@ -493,7 +493,7 @@ pub(super) fn extension_scopes(tools: &AIToolHandler, kind: &str) -> Result<BTre
     let packageOwners = match kind {
         "package" => {
             let manager = tools.getOrCreatePackageManager();
-            let manager = manager.lock().map_err(|error| error.to_string())?;
+            let manager = manager.load_full();
             Some(
                 manager
                     .getTopLevelAvailablePackages()

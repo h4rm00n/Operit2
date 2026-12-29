@@ -72,8 +72,7 @@ pub(crate) async fn executePluginStorage(
     static GATE: std::sync::OnceLock<storage_admission::Gate> = std::sync::OnceLock::new();
     let owner = context.requirePluginOwner()?;
     let registry = context.host().getOrCreatePackageManager();
-    let generation = || registry.lock().map(|r| r.storage_registry_generation())
-        .map_err(|_| "Package manager mutex poisoned".to_string());
+    let generation = || -> Result<u64, String> { Ok(registry.load().storage_registry_generation()) };
     let before = generation()?;
     let key = format!("{:p}:{owner}", std::sync::Arc::as_ptr(&registry));
     let write = !matches!(&request, StorageRequest::Query { .. } | StorageRequest::Get { .. }

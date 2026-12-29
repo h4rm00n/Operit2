@@ -23,6 +23,7 @@ import '../viewmodel/ChatViewModel.dart';
 import '../tts/TtsPlaybackController.dart';
 import '../voice_input/ChatVoiceInputSession.dart';
 import 'ChatArea.dart';
+import 'ChatReplyStatus.dart';
 import 'NewChatIntro.dart';
 import 'ChatLayoutMetrics.dart';
 import 'ChatMultiSelectBar.dart';
@@ -33,9 +34,9 @@ import 'share/ChatShareImageGenerator.dart';
 import 'share/ChatShareImagePreviewDialog.dart';
 import 'style/input/agent/AgentChatInputSection.dart';
 import 'style/input/classic/ClassicChatInputSection.dart';
-import 'style/input/common/InputProcessingStatusLane.dart';
 import 'style/input/common/ChatAttachmentMenuPopup.dart';
 import 'style/input/common/ChatRouteStatusHint.dart';
+import 'style/input/common/InputProcessingStatus.dart';
 import 'style/input/common/PendingQueueMessageItem.dart';
 
 class ChatScreenContent extends StatelessWidget {
@@ -263,7 +264,10 @@ class ChatScreenContent extends StatelessWidget {
                   child: _RunningTerminalSessionsBuilder(
                     chatId: currentChatId,
                     builder: (context, hasRunningTerminal) =>
-                        ValueListenableSelector<core_proxy.InputProcessingState, bool>(
+                        ValueListenableSelector<
+                          core_proxy.InputProcessingState,
+                          bool
+                        >(
                           valueListenable: inputProcessingStateListenable,
                           select: (state) =>
                               (state.isProcessing &&
@@ -568,15 +572,46 @@ class ChatScreenContent extends StatelessWidget {
   }
 
   /// Builds the scrollable chat area with message-level actions.
+  ///
+  /// The retry/failure projection is scoped here so tool progress does not
+  /// rebuild the transcript on every status transition.
   Widget _buildChatArea(
     BuildContext context, {
     required double bottomContentInset,
     required double keyboardBottomInset,
   }) {
-    return ChatArea(
+    final chatId = currentChatId;
+    return ValueListenableSelector<
+      core_proxy.InputProcessingState,
+      core_proxy.InputProcessingState?
+    >(
+      valueListenable: inputProcessingStateListenable,
+      select: (state) => switch (state.tag) {
+        'Retrying' || 'Error' => state,
+        _ => null,
+      },
+      builder: (context, status) => ChatArea(
       messages: messages,
       isLoading: loading,
       errorMessage: errorMessage,
+      replyStatus:
+          status == null ||
+              chatId == null ||
+              hasNewerDisplayHistory ||
+              errorMessage != null
+          ? null
+          : ChatReplyStatus(
+              key: ValueKey(chatId),
+              message: status.message,
+              attempt: status.tag == 'Retrying' ? status.attempt : null,
+              onContinue:
+                  status.isError && !loading && showInput && !isMultiSelectMode
+                  ? () => viewModel.continueReply(
+                      chatId,
+                      context.l10n.chatContinueReply,
+                    )
+                  : null,
+            ),
       scrollController: scrollController,
       currentChatId: currentChatId,
       fileDirectory: fileDirectory,
@@ -617,6 +652,7 @@ class ChatScreenContent extends StatelessWidget {
           backgroundUri != null && backgroundUri!.trim().isNotEmpty,
       bottomContentInset: bottomContentInset,
       keyboardBottomInset: keyboardBottomInset,
+      ),
     );
   }
 

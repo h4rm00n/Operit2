@@ -6,12 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:operit_ui/operit_ui.dart';
 import 'package:operit2/ui/features/chat/components/workspace/terminal/WorkspaceTerminalSessions.dart';
 import 'package:operit2/ui/main/components/NavigationDrawerAppearance.dart';
-
 import '../../../../../../../core/proxy/generated/CoreProxyModels.g.dart'
     as core_proxy;
 import '../../../ChatCompactionMessage.dart';
 import 'package:operit2/l10n/AppLocalization.dart';
-
 import 'package:operit2/ui/common/components/M3LoadingIndicator.dart';
 
 /// The fixed vertical space reserved at the bottom of the transcript.
@@ -21,7 +19,7 @@ const double inputProcessingStatusLaneHeight = 56;
 double inputProcessingProgress(core_proxy.InputProcessingState state) =>
     switch (state.tag) {
       'Processing' => 0.3,
-      'Connecting' => 0.6,
+      'Connecting' || 'Retrying' => 0.6,
       'Summarizing' => summaryStageProgress(state.message),
       'ToolProgress' => state.progress.clamp(0, 1),
       _ => 1,
@@ -296,6 +294,7 @@ String inputProcessingStatusText(
   AppLocalizations l10n,
   core_proxy.InputProcessingState state,
 ) {
+  if (state.tag == 'Retrying') return l10n.chatReplyRetrying(state.attempt);
   final message = _inputProcessingMessageText(l10n, state.message);
   if (message.isNotEmpty) {
     return message;

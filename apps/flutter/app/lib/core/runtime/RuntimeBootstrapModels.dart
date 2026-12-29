@@ -74,7 +74,8 @@ class LocalRuntimeStorageConfig {
     required this.identities,
     required this.activeIdentityId,
     required this.updatedAt,
-    this.chatBackupDirectory,
+    this.chatBackupDirectories = const {},
+    this.legacyChatBackupDirectory,
     this.agreementAcceptedVersion,
   });
 
@@ -106,7 +107,10 @@ class LocalRuntimeStorageConfig {
       // Tolerates CLI-written registries that predate the field; validate()
       // does not constrain updatedAt, so 0 stays a parseable placeholder.
       updatedAt: (json['updatedAt'] as int?) ?? 0,
-      chatBackupDirectory: json['chatBackupDirectory'] as String?,
+      chatBackupDirectories: Map<String, String>.unmodifiable(
+        json['chatBackupDirectories'] as Map? ?? const {},
+      ),
+      legacyChatBackupDirectory: json['chatBackupDirectory'] as String?,
       // Device-level UI state: the agreement is human-scoped, so it survives
       // identity switches instead of living in each identity's own storage.
       agreementAcceptedVersion: json['agreementAcceptedVersion'] as String?,
@@ -121,8 +125,16 @@ class LocalRuntimeStorageConfig {
   final List<RuntimeIdentity> identities;
   final String activeIdentityId;
   final int updatedAt;
-  final String? chatBackupDirectory;
+  final Map<String, String> chatBackupDirectories;
+
+  /// Older records carry no owner. Only the identity with the mount may claim one.
+  final String? legacyChatBackupDirectory;
+
+  /// Device-level agreement state; survives identity switches.
   final String? agreementAcceptedVersion;
+
+  /// Resolves a directory in the same identity scope as its VFS mount.
+  String? get chatBackupDirectory => chatBackupDirectories[activeIdentityId];
 
   /// Returns the identity selected for the next runtime process.
   RuntimeIdentity get activeIdentity {
@@ -162,7 +174,8 @@ class LocalRuntimeStorageConfig {
     List<RuntimeIdentity>? identities,
     String? activeIdentityId,
     int? updatedAt,
-    String? chatBackupDirectory,
+    Map<String, String>? chatBackupDirectories,
+    bool clearLegacyChatBackupDirectory = false,
     String? agreementAcceptedVersion,
   }) {
     return LocalRuntimeStorageConfig(
@@ -172,7 +185,10 @@ class LocalRuntimeStorageConfig {
       identities: identities ?? this.identities,
       activeIdentityId: activeIdentityId ?? this.activeIdentityId,
       updatedAt: updatedAt ?? this.updatedAt,
-      chatBackupDirectory: chatBackupDirectory ?? this.chatBackupDirectory,
+      chatBackupDirectories: chatBackupDirectories ?? this.chatBackupDirectories,
+      legacyChatBackupDirectory: clearLegacyChatBackupDirectory
+          ? null
+          : legacyChatBackupDirectory,
       agreementAcceptedVersion:
           agreementAcceptedVersion ?? this.agreementAcceptedVersion,
     );
@@ -187,8 +203,10 @@ class LocalRuntimeStorageConfig {
       'identities': identities.map((identity) => identity.toJson()).toList(),
       'activeIdentityId': activeIdentityId,
       'updatedAt': updatedAt,
-      if (chatBackupDirectory != null)
-        'chatBackupDirectory': chatBackupDirectory,
+      if (chatBackupDirectories.isNotEmpty)
+        'chatBackupDirectories': chatBackupDirectories,
+      if (legacyChatBackupDirectory != null)
+        'chatBackupDirectory': legacyChatBackupDirectory,
       if (agreementAcceptedVersion != null)
         'agreementAcceptedVersion': agreementAcceptedVersion,
     };

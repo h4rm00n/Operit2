@@ -1,0 +1,82 @@
+name: Merge Verification
+
+# Full cargo test + flutter test that no other workflow runs.
+# Exists so heavy verification happens on CI runners instead of the
+# maintainer's desktop (local compile I/O froze the whole device twice
+# on 2026-12-29). Dispatch manually after pushes that need a test gate.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-verification
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust workspace tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: cargo test (workspace, keep going after failures)
+        run: cargo test --locked --manifest-path core/Cargo.toml --workspace --no-fail-fast
+
+  dart:
+    name: Flutter tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      FVM_VERSION: 4.3.0
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # Same provisioning shape as incremental-updates.yml: apt emscripten
+      # satisfies usearch's EMXX lookup, .venv is what hook/build.dart invokes,
+      # pinned typescript backs the toolpkg tsc checks.
+      - name: Prepare plugin build dependencies
+        run: |
+          python -m venv .venv
+          corepack enable pnpm
+          npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends emscripten lld
+      - name: Install bootstrap Dart
+        uses: dart-lang/setup-dart@v1
+        with:
+          sdk: 3.11.5
+      - name: Install FVM
+        run: |
+          dart pub global activate fvm "$FVM_VERSION"
+          echo "$HOME/.pub-cache/bin" >> "$GITHUB_PATH"
+      - name: Install project Flutter SDK
+        working-directory: apps/flutter/app
+        run: fvm install --skip-pub-get
+      - name: Generate runtime assets and Dart proxies
+        run: |
+          python plugins/tools/sync_plugin_packages.py --source runtime --no-hot-reload
+          python tools/build_scripts/models_dev_bundle.py
+          cargo check --locked --manifest-path core/crates/proxy/local/Cargo.toml --quiet
+          test -s apps/flutter/app/lib/core/proxy/generated/CoreProxyClients.g.dart
+          test -s apps/flutter/app/lib/core/proxy/generated/CoreProxyModels.g.dart
+      - name: Flutter tests
+        working-directory: apps/flutter/app
+        run: fvm flutter test
