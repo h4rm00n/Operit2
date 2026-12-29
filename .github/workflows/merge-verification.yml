@@ -26,6 +26,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
+      - name: Generate bundled models.dev catalog
+        run: python3 tools/build_scripts/models_dev_bundle.py
       - name: cargo test (workspace, keep going after failures)
         run: cargo test --locked --manifest-path core/Cargo.toml --workspace --no-fail-fast
 
@@ -54,6 +56,7 @@ jobs:
       # pinned typescript backs the toolpkg tsc checks.
       - name: Prepare plugin build dependencies
         run: |
+          rustup target add wasm32-unknown-unknown
           python -m venv .venv
           corepack enable pnpm
           npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
