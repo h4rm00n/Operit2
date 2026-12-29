@@ -26,8 +26,31 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: core
-      - name: Generate bundled models.dev catalog
-        run: python3 tools/build_scripts/models_dev_bundle.py
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      # JsEngineTests embed toolpkg_usearch_demo files via include_bytes!/include_str!,
+      # and build.rs validates the generated plugin asset indexes; both come from
+      # sync_plugin_packages.py, so the workspace cannot even compile without it.
+      # Same provisioning as the dart job minus Dart-only pieces (.venv/FVM/.g.dart
+      # checks): node+corepack pnpm, pinned typescript for tsc checks, apt
+      # emscripten for usearch's EMXX lookup, wasm32 target for change_review prebuild.
+      - name: Prepare plugin build dependencies
+        run: |
+          rustup target add wasm32-unknown-unknown
+          corepack enable pnpm
+          npm install --prefix .ci-tools/typescript --no-audit --no-fund typescript@5.9.3
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends emscripten lld
+      - name: Generate runtime assets and models.dev catalog
+        run: |
+          python plugins/tools/sync_plugin_packages.py --source runtime --no-hot-reload
+          python tools/build_scripts/models_dev_bundle.py
       - name: cargo test (workspace, keep going after failures)
         run: cargo test --locked --manifest-path core/Cargo.toml --workspace --no-fail-fast
 
