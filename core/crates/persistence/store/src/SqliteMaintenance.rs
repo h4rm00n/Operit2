@@ -1,10 +1,12 @@
 //! Page reclamation shared by the transaction journal and the chat database.
 use operit_host_api::{HostResult, RuntimeSqliteConnection};
 
-/// Write configuration applied whenever the chat database is opened: WAL journal, and a 64 MiB
-/// cap so a starved checkpoint can never pin an arbitrarily large stale journal. Connection-scoped
-/// settings reset on every reopen; `synchronous` stays at SQLite's FULL default here.
-pub(crate) const CHAT_WRITE_CONFIG: &str = "PRAGMA journal_mode=WAL; PRAGMA journal_size_limit=67108864;";
+/// Write configuration applied whenever the chat database is opened: WAL journal with a 64 MiB
+/// cap on stale journals, `synchronous=NORMAL` (commits are atomic and WAL frames checksummed, so
+/// only the last few committed transactions can be lost on power failure — never corruption), and
+/// a 256-page autocheckpoint (8 MiB at the 32 KiB chat page size) to keep that loss window short.
+/// Connection-scoped settings reset on every reopen.
+pub(crate) const CHAT_WRITE_CONFIG: &str = "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA journal_size_limit=67108864; PRAGMA wal_autocheckpoint=256;";
 
 /// Applies the chat database write configuration. WAL is persisted in the database header, so
 /// this also repairs a file installed by a restore or a schema rebuild. Call it after page_size.
