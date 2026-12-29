@@ -138,6 +138,9 @@ impl AppDatabase {
         let database = Self { store };
         database.store.executeBatch("PRAGMA page_size=32768;")?;
         database.openWithMigrations()?;
+        // After migrations: auto_vacuum only takes effect outside WAL (setting it on a WAL
+        // connection is ignored until VACUUM), and page_size must precede WAL as well.
+        database.store.configureChatDatabase()?;
         database.store.executeBatch("PRAGMA temp_store=MEMORY; PRAGMA cache_size=-32768; PRAGMA mmap_size=536870912;")?;
         Ok(())
     }

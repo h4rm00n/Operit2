@@ -1,6 +1,25 @@
 //! Page reclamation shared by the transaction journal and the chat database.
 use operit_host_api::{HostResult, RuntimeSqliteConnection};
 
+/// Write configuration applied whenever the chat database is opened: WAL journal, and a 64 MiB
+/// cap so a starved checkpoint can never pin an arbitrarily large stale journal. Connection-scoped
+/// settings reset on every reopen; `synchronous` stays at SQLite's FULL default here.
+pub(crate) const CHAT_WRITE_CONFIG: &str = "PRAGMA journal_mode=WAL; PRAGMA journal_size_limit=67108864;";
+
+/// Applies the chat database write configuration. WAL is persisted in the database header, so
+/// this also repairs a file installed by a restore or a schema rebuild. Call it after page_size.
+pub(crate) fn configure_chat_database(db: &mut dyn RuntimeSqliteConnection) -> HostResult<()> {
+    db.executeBatch(CHAT_WRITE_CONFIG)?;
+    Ok(())
+}
+
+/// Folds pending WAL frames back into the main file during idle maintenance so checkpoint debt
+/// (and the journal file) cannot accumulate while the database would otherwise be quiet.
+pub(crate) fn checkpoint_chat_database(db: &mut dyn RuntimeSqliteConnection) -> HostResult<()> {
+    db.executeBatch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+    Ok(())
+}
+
 /// New files can opt in before their first table. Existing NONE files need a pointer-map rebuild.
 pub(crate) fn enable_incremental(db: &mut dyn RuntimeSqliteConnection) -> HostResult<()> {
     db.executeBatch("PRAGMA auto_vacuum=INCREMENTAL;")?;
