@@ -76,6 +76,7 @@ class LocalRuntimeStorageConfig {
     required this.updatedAt,
     this.chatBackupDirectories = const {},
     this.legacyChatBackupDirectory,
+    this.agreementAcceptedVersion,
   });
 
   /// Creates an unconfirmed local runtime storage config.
@@ -103,11 +104,16 @@ class LocalRuntimeStorageConfig {
           )
           .toList(growable: false),
       activeIdentityId: json['activeIdentityId'] as String,
-      updatedAt: json['updatedAt'] as int,
+      // Tolerates CLI-written registries that predate the field; validate()
+      // does not constrain updatedAt, so 0 stays a parseable placeholder.
+      updatedAt: (json['updatedAt'] as int?) ?? 0,
       chatBackupDirectories: Map<String, String>.unmodifiable(
         json['chatBackupDirectories'] as Map? ?? const {},
       ),
       legacyChatBackupDirectory: json['chatBackupDirectory'] as String?,
+      // Device-level UI state: the agreement is human-scoped, so it survives
+      // identity switches instead of living in each identity's own storage.
+      agreementAcceptedVersion: json['agreementAcceptedVersion'] as String?,
     );
     config.validate();
     return config;
@@ -126,6 +132,9 @@ class LocalRuntimeStorageConfig {
 
   /// Resolves a directory in the same identity scope as its VFS mount.
   String? get chatBackupDirectory => chatBackupDirectories[activeIdentityId];
+
+  /// Device-level UI state: the accepted onboarding agreement version.
+  final String? agreementAcceptedVersion;
 
   /// Returns the identity selected for the next runtime process.
   RuntimeIdentity get activeIdentity {
@@ -167,6 +176,7 @@ class LocalRuntimeStorageConfig {
     int? updatedAt,
     Map<String, String>? chatBackupDirectories,
     bool clearLegacyChatBackupDirectory = false,
+    String? agreementAcceptedVersion,
   }) {
     return LocalRuntimeStorageConfig(
       confirmed: confirmed ?? this.confirmed,
@@ -180,6 +190,8 @@ class LocalRuntimeStorageConfig {
       legacyChatBackupDirectory: clearLegacyChatBackupDirectory
           ? null
           : legacyChatBackupDirectory,
+      agreementAcceptedVersion:
+          agreementAcceptedVersion ?? this.agreementAcceptedVersion,
     );
   }
 
@@ -196,6 +208,8 @@ class LocalRuntimeStorageConfig {
         'chatBackupDirectories': chatBackupDirectories,
       if (legacyChatBackupDirectory != null)
         'chatBackupDirectory': legacyChatBackupDirectory,
+      if (agreementAcceptedVersion != null)
+        'agreementAcceptedVersion': agreementAcceptedVersion,
     };
   }
 }
