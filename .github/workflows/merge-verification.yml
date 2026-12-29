@@ -35,8 +35,10 @@ jobs:
         with:
           python-version: '3.12'
       # JsEngineTests embed toolpkg_usearch_demo files via include_bytes!/include_str!,
-      # and build.rs validates the generated plugin asset indexes; both come from
-      # sync_plugin_packages.py, so the workspace cannot even compile without it.
+      # speech_transport_tests embeds device_speech_processor's dist/processor.js, and
+      # build.rs validates the generated plugin asset indexes; all come from
+      # sync_plugin_packages.py. --source all (buildin+external+examples) is required:
+      # plain "runtime" skips examples/ and leaves the embedded files missing.
       # Same provisioning as the dart job minus FVM and the .g.dart checks.
       # .venv is NOT Dart-only: character_cards' pack script spawns .venv/bin/python
       # for vendor/usearch/build.py (stdlib-only, a bare venv suffices).
@@ -50,7 +52,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends emscripten lld
       - name: Generate runtime assets and models.dev catalog
         run: |
-          python plugins/tools/sync_plugin_packages.py --source runtime --no-hot-reload
+          python plugins/tools/sync_plugin_packages.py --source all --no-hot-reload
           python tools/build_scripts/models_dev_bundle.py
       - name: cargo test (workspace, keep going after failures)
         run: cargo test --locked --manifest-path core/Cargo.toml --workspace --no-fail-fast
