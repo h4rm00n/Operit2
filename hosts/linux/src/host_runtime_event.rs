@@ -46,7 +46,11 @@ impl HostRuntimeEventRegistration for UnavailableRuntimeEvents {}
 
 pub struct LinuxHostRuntimeEventRegistration {
     running: Arc<AtomicBool>,
-    workers: Vec<JoinHandle<()>>,
+    // JoinHandles hold `mpsc::Receiver`s, which are `Send` but not `Sync`; the
+    // registration trait requires `Send + Sync`, and the handles are only ever
+    // joined from `Drop`, so the mutex adds the missing `Sync` without
+    // changing the single-owner join semantics.
+    workers: std::sync::Mutex<Vec<JoinHandle<()>>>,
     systemConnection: Option<Connection>,
     sessionConnection: Option<Connection>,
 }
@@ -68,7 +72,10 @@ impl Drop for LinuxHostRuntimeEventRegistration {
         {
             let _ = connection.close();
         }
-        let workers = std::mem::take(&mut self.workers);
+        let workers = std::mem::take(&mut *self
+            .workers
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner));
         let deadline = std::time::Instant::now() + Duration::from_millis(500);
         for worker in workers {
             let _ =
@@ -131,7 +138,7 @@ impl HostRuntimeEventHost for LinuxHostRuntimeEventHost {
         )?;
         let registration = LinuxHostRuntimeEventRegistration {
             running,
-            workers,
+            workers: std::sync::Mutex::new(workers),
             systemConnection: Some(systemConnection),
             sessionConnection: Some(sessionConnection),
         };
