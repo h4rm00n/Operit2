@@ -161,9 +161,8 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, wasm32-unknown-unknown
 
-      # Same ToolPkg provisioning as the CLI matrix workflow: pinned
       # TypeScript, Emscripten for the USearch WASM module, the bundled
       # models.dev catalog, and workflow's node_modules that character_cards
       # borrows through createRequire.
@@ -361,6 +360,7 @@ jobs:
         uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN_VERSION }}
+          targets: wasm32-unknown-unknown
 
       - name: Provision ToolPkg build environment
         run: |
