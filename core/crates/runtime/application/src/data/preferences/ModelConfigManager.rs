@@ -189,6 +189,40 @@ impl ModelConfigManager {
 
     const PREFERENCES_VERSION: u32 = 11;
 
+    /// Resets the old provider form default once before the local Core is ready.
+    pub(crate) fn migrateProviderConcurrencyDefault(
+        storage: Arc<dyn operit_host_api::RuntimeStorageHost>,
+    ) -> Result<(), PreferencesDataStoreError> {
+        let state = CoreNodeStateStore::newWithStorage(
+            storage.clone(),
+            operit_util::RuntimeStorageLayout::MODEL_CONFIG_MIGRATIONS_STATE_PATH,
+        );
+        let completed = stringPreferencesKey("provider_concurrency_default_migrated");
+        if state.data()?.getTyped::<bool>(&completed)? == Some(true) {
+            return Ok(());
+        }
+        Self::preferenceStore(storage, operit_util::RuntimeStorageLayout::MODEL_CONFIGS_PREFERENCES_PATH)
+            .try_edit_result(|preferences| {
+                let records = preferences
+                    .iterEntries()
+                    .filter(|(key, record)| {
+                        key.starts_with("provider_")
+                            && record
+                                .get("maxConcurrentRequests")
+                                .and_then(serde_json::Value::as_i64)
+                                == Some(1)
+                    })
+                    .map(|(key, record)| (key.to_owned(), record.clone()))
+                    .collect::<Vec<_>>();
+                for (key, mut record) in records {
+                    record["maxConcurrentRequests"] = serde_json::json!(0);
+                    preferences.set(&stringPreferencesKey(&key), record);
+                }
+                Ok::<(), PreferencesDataStoreError>(())
+            })?;
+        state.edit(|preferences| preferences.set(&completed, true))
+    }
+
     fn migrateModelStore(
         from: u32,
         context: &mut operit_store::Transaction::migration::Context,
@@ -2329,6 +2363,7 @@ impl ModelConfigManager {
         if provider.providerType != ApiProviderType::LOCAL_MODEL {
             return Ok(provider);
         }
+        use crate::services::LocalLlmService::{ensureLocalLlmBinding, localLlmBindingKey};
         let registry = LocalModelRegistryStore::forRuntimeStorage(self.storage.clone())
             .read()
             .map_err(|error| ModelConfigError::ModelListFetch(error.to_string()))?;
@@ -2368,18 +2403,21 @@ impl ModelConfigManager {
                 .remove(&id)
                 .unwrap_or_else(|| ModelProfile::new(id.clone()));
             let binding_key = &model.localRuntime.inferenceBindingKey;
-            let uses_remote_inference = !binding_key.is_empty()
+            // A synced profile carries the source installation's automatic key. Only a
+            // separate remote binding pins this revision to another device.
+            let pinned_remote = !binding_key.is_empty()
                 && bindings
                     .bindingOptional(binding_key)
                     .map_err(ModelConfigError::ModelListFetch)?
-                    .is_some_and(|binding| binding.nodeId != identity.nodeId);
-            // Installing matching weights here must preserve an explicitly selected remote owner.
-            if !uses_remote_inference {
+                    .is_some_and(|binding| {
+                        binding.nodeId != identity.nodeId
+                            && binding.key != localLlmBindingKey(&binding.nodeId, &id)
+                    });
+            if !pinned_remote {
                 model.listed.get_or_insert_with(Default::default).name =
                     Some(installed.manifest.displayName);
-                model.localRuntime.inferenceBindingKey =
-                    crate::services::LocalLlmService::ensureLocalLlmBinding(storage.clone(), &id)
-                        .map_err(ModelConfigError::ModelListFetch)?;
+                model.localRuntime.inferenceBindingKey = ensureLocalLlmBinding(storage.clone(), &id)
+                    .map_err(ModelConfigError::ModelListFetch)?;
             }
             if model.contextOverride.is_none() {
                 model.contextOverride = Some(ModelContextSpec {
@@ -2971,10 +3009,21 @@ mod tests {
             let provider_id = local_provider(&manager);
             let local = manager.getModelProfile(&provider_id, &model_id).unwrap();
             assert!(!local.localRuntime.inferenceBindingKey.is_empty());
-            operit_store::CoreNodeBindingStore::CoreNodeBindingStore::new(storage)
-                .unwrap()
-                .create("remote-same-model", "remote-model-device")
-                .unwrap();
+            let bindings = operit_store::CoreNodeBindingStore::CoreNodeBindingStore::new(storage).unwrap();
+
+            // Syncing another installation's profile must keep chat on this device.
+            let mut synced = local.clone();
+            let source_key = format!("local-llm:source-device:{model_id}");
+            bindings.create(&source_key, "source-device").unwrap();
+            synced.localRuntime.inferenceBindingKey = source_key.clone();
+            synced.localRuntime.llamaThreadCount = 7;
+            manager.updateModelProfile(&provider_id, synced).unwrap();
+            let chat = manager.getResolvedModelConfig(&provider_id, &model_id).unwrap();
+            assert_eq!(chat.localRuntime.inferenceBindingKey, local.localRuntime.inferenceBindingKey);
+            assert_eq!(chat.localRuntime.llamaThreadCount, 7);
+            assert_eq!(bindings.binding(&source_key).unwrap().nodeId, "source-device");
+
+            bindings.create("remote-same-model", "remote-model-device").unwrap();
             let mut remote = local.clone();
             remote.localRuntime.inferenceBindingKey = "remote-same-model".into();
             remote.localRuntime.llamaThreadCount = 7;

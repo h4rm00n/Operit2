@@ -667,6 +667,8 @@ pub struct ToolPkgInputMenuToggleDefinitionResult {
     pub description: Option<String>,
     /// Provides the icon name displayed by the host UI.
     pub icon: Option<String>,
+    /// Refreshes this hook when the open input menu reads its cached state.
+    pub refreshOnRead: Option<bool>,
     /// Sets the current checked state of an input-menu toggle.
     pub isChecked: Option<bool>,
     /// Selects the chat input menu section containing this toggle.
@@ -758,11 +760,17 @@ pub struct ToolPkgResponseObservation {
     /// Requests independent read-only delivery through closed.
     pub observe: bool,
 }
+/// Selects a presenter on started and reserves the original response for message details.
+pub struct ToolPkgResponsePresenter {
+    /// When true, only the presenter's bubbles appear in the conversation.
+    pub bubblesOnly: bool,
+}
 /// Describes synchronous results of response presentation hooks.
 pub enum ToolPkgChatResponseHookOutput {
     Variant1(bool),
     Variant2(ToolPkgResponsePresentationDelta),
     Observation(ToolPkgResponseObservation),
+    Presenter(ToolPkgResponsePresenter),
     Variant3(()),
 }
 /// Supports synchronous or asynchronous response presentation lifecycle callbacks.
@@ -770,6 +778,7 @@ pub enum ToolPkgChatResponseHookReturn {
     Variant1(bool),
     Variant2(ToolPkgResponsePresentationDelta),
     Observation(ToolPkgResponseObservation),
+    Presenter(ToolPkgResponsePresenter),
     Variant3(()),
     Variant4(JsFuture<ToolPkgChatResponseHookOutput>),
 }

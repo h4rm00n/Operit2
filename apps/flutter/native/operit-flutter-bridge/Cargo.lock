@@ -4245,6 +4245,7 @@ dependencies = [
 name = "operit-flutter-bridge"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "async-trait",
  "axum",
  "base64 0.22.1",
@@ -4409,6 +4410,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sync_wrapper",
  "tokio",
  "tungstenite",
  "uuid",

@@ -55,9 +55,10 @@ void main() {
           if (rejectWrite) {
             throw PlatformException(code: 'TEST_WRITE_REJECTED');
           }
-          persisted = LocalRuntimeStorageConfig.fromJson(
-            jsonDecode(call.arguments as String) as Map<String, Object?>,
-          );
+          final value =
+              jsonDecode(call.arguments as String) as Map<String, Object?>;
+          expect(value['expectedUpdatedAt'], persisted.updatedAt);
+          persisted = LocalRuntimeStorageConfig.fromJson(value);
           return jsonEncode({'ok': true});
         case 'localRuntimeStoragePaths':
           final args = call.arguments as Map<Object?, Object?>;
@@ -66,16 +67,8 @@ void main() {
             'workspaceRoot': args['workspaceRoot'],
             'sameDirectory': false,
           };
-        case 'setLocalRuntimeStorage':
-          return null;
         case 'switchRuntimeIdentity':
-          return jsonEncode({
-            'ok': true,
-            'identityId': (call.arguments as Map<Object?, Object?>)['runtimeRoot']
-                .toString()
-                .split('/')
-                .last,
-          });
+          return jsonEncode({'ok': true, 'restartRequired': true});
         case 'dataRescue':
           if (rejectRescue) {
             throw PlatformException(code: 'TEST_RESCUE_REJECTED');
@@ -124,8 +117,7 @@ void main() {
         'identity-work',
       ]);
       expect(persisted.activeIdentityId, 'identity-work');
-      expect(manager.activeIdentity.id, 'identity-work',
-          reason: 'the in-process switch publishes the admitted identity');
+      expect(manager.activeIdentity.id, 'identity-personal');
     },
   );
 
